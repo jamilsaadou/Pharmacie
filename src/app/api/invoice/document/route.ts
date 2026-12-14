@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireUser } from '@/lib/session';
 import { apiError } from '@/lib/api-error';
+import { invoiceAmountInWords } from '@/utils/amountInWords';
 export async function GET(request: NextRequest) {
   try {
     await requireUser(); const venteId=request.nextUrl.searchParams.get('venteId'); const id=request.nextUrl.searchParams.get('factureId');
@@ -28,6 +29,7 @@ export async function GET(request: NextRequest) {
       dateEtablissement:security.dateTime,
       items:record.items.map((item:any)=>{const rate=groups[item.taxGroup].tauxTVA;const price=item.price;return {nom:item.name,code:item.code,quantite:item.quantity,prixUnitaire:price,montant:Math.round(price*item.quantity+(Number(item.taxSpecificAmount)||0)*(record.mode.toLowerCase()==='ht'?1:1+rate/100)),groupeTaxation:item.taxGroup,taxeSpecifique:item.taxSpecificAmount,taxeSpecifiqueDesc:item.taxSpecificValue,prixOriginal:item.originalPrice,descriptionModification:item.priceModification};}),
       totauxParGroupe:groups,totalTVA:totals.vtotal,totalTTC:totals.total,isbTotal:totals.isb,isbTaux:record.isb,taxeSpecifiqueTotal:totals.ts,paiements:record.payment?.length?record.payment:[{type:facture.vente.methodePaiement,montant:totals.total}],
+      montantEnLettres:invoiceAmountInWords(totals.total,record.type),
       securityElements:{codeSECeFDGI:security.codeSECeFDGI,nim:security.nim,compteurs:security.counters,dateHeure:security.dateTime,qrCodeData:security.qrCode}
     });
   } catch(error) {return apiError(error);}

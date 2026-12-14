@@ -36,7 +36,7 @@ credit=d['typeFacture'] in ('FA','EA','CA','ER')
 def signed(v):return -abs(v) if credit else v
 story=[]
 if d.get('environnement')=='test':
- banner=Table([[p('ENVIRONNEMENT DE TEST DGI - DOCUMENT DE TEST','label')]],colWidths=[511]);banner.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),light),('BOX',(0,0),(-1,-1),.6,line),('LEFTPADDING',(0,0),(-1,-1),12),('TOPPADDING',(0,0),(-1,-1),9),('BOTTOMPADDING',(0,0),(-1,-1),6)]));story +=[banner,Spacer(1,12)]
+ banner=Table([[p('DOCUMENT DE TEST','label')]],colWidths=[511]);banner.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),light),('BOX',(0,0),(-1,-1),.6,line),('LEFTPADDING',(0,0),(-1,-1),12),('TOPPADDING',(0,0),(-1,-1),9),('BOTTOMPADDING',(0,0),(-1,-1),6)]));story +=[banner,Spacer(1,12)]
 issuer=[p(d.get('raisonSociale') or d['pharmacieName'],'issuer'),p('Point de vente : '+d['pharmacieName'])]
 for label,key in [('NIF','nif'),('RCCM','rccm'),('','boitePostale'),('','adresse'),('Téléphone','telephone'),('Email','email'),('Opérateur','operateur')]:
  if d.get(key):issuer.append(p((label+' : ' if label else '')+str(d[key]),'small'))

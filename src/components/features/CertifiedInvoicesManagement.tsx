@@ -4,6 +4,7 @@ import React, { useMemo, useState, useEffect } from 'react';
 import { Card } from '../ui/Card';
 import Button from '../ui/Button';
 import Modal from '../ui/Modal';
+import { invoiceAmountInCfaWords, signedInvoiceTotal } from '@/utils/amountInWords';
 import { BadgeCheck, Calendar, Eye, FileText, Printer, RefreshCw, Search, UserRound } from 'lucide-react';
 
 interface VenteItem {
@@ -590,8 +591,13 @@ export function CertifiedInvoicesManagement({
                       )}
                       <div className="flex items-center justify-between text-base font-semibold text-slate-900">
                         <span>Total TTC</span>
-                        <span>{formatMoney(selectedFacture.vente?.total)} FCFA</span>
+                        <span>{formatMoney(signedInvoiceTotal(selectedFacture.vente?.total ?? 0, selectedFacture.typeFacture))} FCFA</span>
                       </div>
+                      {selectedFacture.vente && (
+                        <p className="text-sm text-slate-600">
+                          {invoiceAmountInCfaWords(selectedFacture.vente.total, selectedFacture.typeFacture)}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -664,7 +670,7 @@ export function CertifiedInvoicesManagement({
                             TOTAL TTC:
                           </td>
                           <td className="px-3 py-2 text-right font-bold text-emerald-700">
-                            {formatMoney(selectedFacture.vente.total)} FCFA
+                            {formatMoney(signedInvoiceTotal(selectedFacture.vente.total, selectedFacture.typeFacture))} FCFA
                           </td>
                         </tr>
                       </tfoot>

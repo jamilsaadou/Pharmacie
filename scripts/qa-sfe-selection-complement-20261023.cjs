@@ -34,7 +34,7 @@ async function main(){
   const rn=reservedRn||await source.$transaction(tx=>numberingModule.exports.nextInvoiceNumber(tx,config.nim));
   assert.match(rn,/^FC\/ET01000367\/1-\d+\/2026$/);
   let request={type:'FV',rn,items,...extra};
-  if(test===7){const origin=rows.find(r=>r.test===6&&r.mode===mode&&r.status==='certifiee');assert.ok(origin,'Vente originale nécessaire');const snap=await db.demandeCertification.findUniqueOrThrow({where:{uid:origin.uid}});const sec=snap.securite;request={...snap.requete,type:'FA',rn:request.rn,reference:sec.nim+'-'+sec.counters.split(' ')[0].split('/')[1]};delete request._issuer;assert.deepEqual(request.items,snap.requete.items);assert.deepEqual(request.client,snap.requete.client);}
+  if(test===7){const origin=rows.find(r=>r.test===6&&r.mode===mode&&r.status==='certifiee');assert.ok(origin,'Vente originale nécessaire');const snap=await db.demandeCertification.findUniqueOrThrow({where:{uid:origin.uid}});const sec=snap.securite;request={...snap.requete,type:'FA',rn:request.rn,reference:sec.nim+'-'+sec.counters.split(' ')[0].split('/')[1]};request.cmta='Motif de l’avoir : Annulation totale de la facture de vente';delete request._issuer;assert.deepEqual(request.items,snap.requete.items);assert.deepEqual(request.client,snap.requete.client);}
   entry={key,test,mode,type:request.type,request,status:'preparation',startedAt:new Date().toISOString()};rows.push(entry);persist();
   const calculated=await api('/api/invoice/calculate',{invoiceData:request});entry.http=calculated.status;
   if(!calculated.data.success){entry.status='refusee';entry.error=calculated.data.error||calculated.data;persist();console.log(key+' : REFUS '+JSON.stringify(entry.error));continue;}
