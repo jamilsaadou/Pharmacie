@@ -8,6 +8,7 @@ import Input from '@/components/ui/Input';
 import { useMedicamentData } from '@/hooks/useMedicamentData';
 import { FormulaireMedicament, GroupeTaxation } from '@/types';
 import { dateToInputValue } from '@/utils';
+import { useFournisseurData } from '@/hooks/useFournisseurData';
 import { medicamentsPredefined, MedicamentPredefini } from '@/data/predefinedMedicaments';
 
 interface AddMedicamentModalProps {
@@ -17,6 +18,7 @@ interface AddMedicamentModalProps {
 
 export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentModalProps) {
   const { ajouterMedicament } = useMedicamentData();
+  const { fournisseurs, loading: loadingFournisseurs, error: erreurFournisseurs } = useFournisseurData();
   const [loading, setLoading] = useState(false);
   const [photoPreview, setPhotoPreview] = useState<string>('');
   
@@ -52,13 +54,7 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
     'Dermatologiques',
   ];
 
-  const fournisseurs = [
-    'Pharma Plus',
-    'MediCorp',
-    'Santé Afrique',
-    'Laboratoires Modernes',
-    'PharmaCare Distribution',
-  ];
+
 
   const handleInputChange = (field: keyof FormulaireMedicament, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -372,13 +368,25 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
             <select
               value={formData.fournisseur}
               onChange={(e) => handleInputChange('fournisseur', e.target.value)}
+              disabled={loadingFournisseurs}
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
             >
-              <option value="">Sélectionner un fournisseur</option>
+              <option value="">
+                {loadingFournisseurs ? 'Chargement des fournisseurs…' : 'Sélectionner un fournisseur'}
+              </option>
+              {formData.fournisseur && !fournisseurs.some(f => f.nom === formData.fournisseur) && (
+                <option value={formData.fournisseur}>{formData.fournisseur}</option>
+              )}
               {fournisseurs.map(fournisseur => (
-                <option key={fournisseur} value={fournisseur}>{fournisseur}</option>
+                <option key={fournisseur.id} value={fournisseur.nom}>{fournisseur.nom}</option>
               ))}
             </select>
+            {erreurFournisseurs && (
+              <p role="alert" className="text-sm text-red-600">{erreurFournisseurs}</p>
+            )}
+            {!loadingFournisseurs && !erreurFournisseurs && fournisseurs.length === 0 && (
+              <p className="text-sm text-gray-500">Ajoutez un fournisseur dans le menu Fournisseurs.</p>
+            )}
             {errors.fournisseur && (
               <p className="text-sm text-red-600">{errors.fournisseur}</p>
             )}

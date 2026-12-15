@@ -51,7 +51,7 @@ export function AddFournisseurModal({ isOpen, onClose }: AddFournisseurModalProp
     }
 
     try {
-      ajouterFournisseur(data);
+      await ajouterFournisseur(data);
       setForm({ nom: '', contact: '', telephone: '', email: '', adresse: '' });
       onClose();
     } catch {
