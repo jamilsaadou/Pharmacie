@@ -1,6 +1,6 @@
 import { assertSupportedInvoice } from '@/lib/invoice-scope';
 import {loadCatalogue} from '@/lib/catalogue/server';
-import {stockLock,addStockLot} from '@/lib/stock-ledger';
+import {stockLock,addStockLot,expiryFloor} from '@/lib/stock-ledger';
 import { apiError } from '@/lib/api-error';
 import { requireUser } from '@/lib/session';
 import { NextRequest, NextResponse } from 'next/server';
@@ -30,27 +30,47 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     assertSupportedInvoice('FV',[{groupeTaxation:body.groupeTaxation||'B'}]);
     
-    if(!Number.isInteger(Number(body.quantiteStock))||Number(body.quantiteStock)<0||!Number.isSafeInteger(Number(body.prix))||Number(body.prix)<0)throw Error("Prix ou quantité invalide.");
-    const medicament = await prisma.$transaction(async tx=>{await stockLock(tx);const created=await tx.medicament.create({
-      data: {
-        nom: body.nom,
-        description: body.description,
-        prix: parseFloat(body.prix),
-        quantiteStock: 0,
-        seuilAlerte: parseInt(body.seuilAlerte),
-        dateExpiration: new Date(body.dateExpiration),
-        categorie: body.categorie,
-        fournisseur: body.fournisseur,
-        codeBarres: body.codeBarres || null,
-        dosage: body.dosage || null,
-        forme: body.forme,
-        prescription: body.prescription || false,
-        photo: body.photo || null,
-        groupeTaxation: body.groupeTaxation || 'B', // Défaut: TVA 19%
-      }
-    });
+    const quantite = Number(body.quantiteStock);
+    const prix = Number(body.prix);
+    if (!Number.isSafeInteger(quantite) || quantite < 0 || !Number.isSafeInteger(prix) || prix < 0) {
+      return NextResponse.json({ error: 'Prix ou quantité invalide.' }, { status: 400 });
+    }
+    const numero = typeof body.numeroLot === 'string' ? body.numeroLot.trim() : '';
+    const dateExpiration = new Date(body.dateExpiration);
+    if (quantite > 0 && !numero) {
+      return NextResponse.json({ error: 'Indiquez le numéro de lot du fabricant.' }, { status: 400 });
+    }
+    if (!body.dateExpiration || !Number.isFinite(dateExpiration.getTime()) || (quantite > 0 && dateExpiration < expiryFloor())) {
+      return NextResponse.json({ error: 'Vérifiez la date de péremption du produit.' }, { status: 400 });
+    }
+    const medicament = await prisma.$transaction(async tx => {
+      await stockLock(tx);
+      const created = await tx.medicament.create({
+        data: {
+          nom: body.nom,
+          description: body.description,
+          prix,
+          quantiteStock: 0,
+          seuilAlerte: parseInt(body.seuilAlerte),
+          dateExpiration,
+          categorie: body.categorie,
+          fournisseur: body.fournisseur,
+          codeBarres: body.codeBarres || null,
+          dosage: body.dosage || null,
+          forme: body.forme,
+          prescription: body.prescription || false,
+          photo: body.photo || null,
+          groupeTaxation: body.groupeTaxation || 'B', // Défaut: TVA 19%
+        }
+      });
 
-    if(Number(body.quantiteStock)>0)await addStockLot(tx,{medicamentId:created.id,quantite:Number(body.quantiteStock),dateExpiration:created.dateExpiration,numero:body.numeroLot,statut:body.numeroLot?'disponible':'a_qualifier',provenance:'initial'},user,'Stock initial de la référence');return created;});
+      if (!quantite) return created;
+      await addStockLot(tx, {
+        medicamentId: created.id, quantite, dateExpiration, numero,
+        statut: 'disponible', provenance: 'initial',
+      }, user, 'Stock initial de la référence');
+      return tx.medicament.findUniqueOrThrow({ where: { id: created.id } });
+    });
     return NextResponse.json(medicament, { status: 201 });
   } catch (error) {
     if (error instanceof Error && ['SESSION_REQUIRED', 'ADMIN_REQUIRED'].includes(error.message)) return apiError(error);

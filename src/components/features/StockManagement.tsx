@@ -160,6 +160,9 @@ export default function StockManagement() {
   };
 
   const getStockStatus = (medicament: Medicament) => {
+    if (medicament.quantiteStock === 0 && medicament.summaryStock?.aQualifier) {
+      return { status: 'a_qualifier', color: 'text-amber-800', bgColor: 'bg-amber-100', label: `${medicament.summaryStock.aQualifier} à qualifier` };
+    }
     if (medicament.quantiteStock === 0) {
       return { status: 'rupture', color: 'text-red-600', bgColor: 'bg-red-100', label: 'Rupture' };
     }

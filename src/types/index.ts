@@ -9,6 +9,7 @@ export interface Medicament {
   description: string;
   prix: number;
   quantiteStock: number;
+  summaryStock?: { aQualifier: number };
   seuilAlerte: number;
   dateExpiration: Date;
   categorie: string;
@@ -304,6 +305,7 @@ export interface FormulaireMedicament {
   description: string;
   prix: string;
   quantiteStock: string;
+  numeroLot?: string;
   seuilAlerte: string;
   dateExpiration: string;
   categorie: string;

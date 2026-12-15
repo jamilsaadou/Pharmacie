@@ -16,6 +16,9 @@ export default function ViewMedicamentModal({ isOpen, onClose, medicament }: Vie
   if (!medicament) return null;
 
   const stockStatus = () => {
+    if (medicament.quantiteStock === 0 && medicament.summaryStock?.aQualifier) {
+      return { status: 'a_qualifier', color: 'text-amber-800', bgColor: 'bg-amber-100', label: `${medicament.summaryStock.aQualifier} à qualifier` };
+    }
     if (medicament.quantiteStock === 0) {
       return { color: 'text-red-600', bgColor: 'bg-red-100', label: 'Rupture de stock' };
     }

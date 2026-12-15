@@ -328,7 +328,9 @@ export function usePharmacieData() {
         id: generateId(),
         type: 'rupture' as const,
         medicament: med,
-        message: `Rupture de stock pour ${med.nom}`,
+        message: med.summaryStock?.aQualifier
+          ? `${med.nom} · ${med.summaryStock.aQualifier} unités à qualifier dans Lots et inventaires`
+          : `Rupture de stock pour ${med.nom}`,
         date: new Date(),
         lue: false,
         priorite: 'haute' as const,

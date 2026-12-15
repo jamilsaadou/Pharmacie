@@ -19,6 +19,7 @@ interface AddMedicamentModalProps {
 export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentModalProps) {
   const { ajouterMedicament } = useMedicamentData();
   const { fournisseurs, loading: loadingFournisseurs, error: erreurFournisseurs } = useFournisseurData();
+  const [submitError, setSubmitError] = useState('');
   const [loading, setLoading] = useState(false);
   const [photoPreview, setPhotoPreview] = useState<string>('');
   
@@ -71,6 +72,7 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
 
     setFormData(prev => ({
       ...prev,
+      numeroLot: '',
       nom: medicament.nom,
       description: medicament.description,
       prix: medicament.prix.toString(),
@@ -103,7 +105,9 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
     if (!formData.nom.trim()) newErrors.nom = 'Le nom est requis';
     if (!formData.description.trim()) newErrors.description = 'La description est requise';
     if (Number(formData.prix) <= 0) newErrors.prix = 'Le prix doit être supérieur à 0';
-    if (Number(formData.quantiteStock) < 0) newErrors.quantiteStock = 'La quantité ne peut pas être négative';
+    const quantity = Number(formData.quantiteStock);
+    if (!Number.isSafeInteger(quantity) || quantity < 0) newErrors.quantiteStock = 'Saisissez une quantité entière positive ou nulle.';
+    if (quantity > 0 && !formData.numeroLot?.trim()) newErrors.numeroLot = 'Indiquez le numéro de lot du fabricant.';
     if (Number(formData.seuilAlerte) < 0) newErrors.seuilAlerte = 'Le seuil d\'alerte ne peut pas être négatif';
     if (!formData.categorie) newErrors.categorie = 'La catégorie est requise';
     if (!formData.fournisseur) newErrors.fournisseur = 'Le fournisseur est requis';
@@ -116,6 +120,7 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
+    setSubmitError('');
     if (!validateForm()) return;
 
     setLoading(true);
@@ -125,6 +130,7 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
         description: formData.description,
         prix: Number(formData.prix),
         quantiteStock: Number(formData.quantiteStock),
+        numeroLot: formData.numeroLot?.trim(),
         seuilAlerte: Number(formData.seuilAlerte),
         dateExpiration: new Date(formData.dateExpiration),
         categorie: formData.categorie,
@@ -137,7 +143,8 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
         groupeTaxation: formData.groupeTaxation,
       };
 
-      ajouterMedicament(nouveauMedicament);
+      await ajouterMedicament(nouveauMedicament);
+      setSelectedPredefined('');
       
       // Reset form
       setFormData({
@@ -159,7 +166,7 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
       setErrors({});
       onClose();
     } catch (error) {
-      console.error('Erreur lors de l\'ajout du médicament:', error);
+      setSubmitError(error instanceof Error ? error.message : 'Enregistrement impossible.');
     } finally {
       setLoading(false);
     }
@@ -318,11 +325,21 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
             label="Quantité en stock *"
             type="number"
             value={formData.quantiteStock}
-            onChange={(e) => handleInputChange('quantiteStock', Number(e.target.value))}
+            onChange={(e) => handleInputChange('quantiteStock', e.target.value)}
             error={errors.quantiteStock}
             placeholder="0"
             min="0"
           />
+
+          {Number(formData.quantiteStock) > 0 && (
+            <Input
+              label="Numéro de lot du fabricant *"
+              value={formData.numeroLot ?? ''}
+              onChange={(e) => handleInputChange('numeroLot', e.target.value)}
+              error={errors.numeroLot}
+              required
+            />
+          )}
 
           {/* Seuil d'alerte */}
           <Input
@@ -447,6 +464,7 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
           </label>
         </div>
 
+        {submitError && <p role="alert" className="text-sm text-red-700">{submitError}</p>}
         {/* Buttons */}
         <div className="flex justify-end space-x-3 pt-6 border-t border-gray-200">
           <Button

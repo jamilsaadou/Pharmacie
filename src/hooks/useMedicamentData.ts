@@ -54,17 +54,15 @@ export function useMedicamentData() {
       });
 
       if (!response.ok) {
-        throw new Error(`Erreur HTTP: ${response.status}`);
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || 'Enregistrement impossible.');
       }
 
       const data = await response.json();
-      
-      // Recharger la liste
       await chargerMedicaments();
-      
       return data;
     } catch (err) {
-      console.error('Erreur lors de l\'ajout du médicament:', err);
+      console.error('Erreur lors de l’ajout du médicament:', err);
       throw err;
     }
   }, [chargerMedicaments]);
