@@ -1,3 +1,4 @@
+import { operational } from '@/lib/operational-data';
 import { assertSupportedInvoice } from '@/lib/invoice-scope';
 import { assertInvoiceAccess } from '@/lib/sales-access';
 import { createHash } from 'node:crypto';
@@ -17,6 +18,7 @@ export async function GET() {
   try {
     await requireUser();
     const ventes = await prisma.vente.findMany({
+      where: operational,
       include: {
         factureESECeF:{select:{statut:true}},
         client: true,
@@ -220,6 +222,11 @@ export async function createSale(request: NextRequest, options: { expectedCashId
         itemsCreated.push(itemVente);
       }
 
+      await tx.auditLog.create({data:{
+        module:'ventes', action:'create', userId:currentUser.id,
+        userName:currentUser.prenom+' '+currentUser.nom, targetId:nouvelleVente.id,
+        message:'Vente enregistrée · '+nouvelleVente.numeroFacture,
+      }});
       await tx.factureESECeF.create({data:{venteId:nouvelleVente.id,numeroFacture:nouvelleVente.numeroFacture,configurationId:activeConfig.id,statut:'en_attente',requestData:'{}',tentatives:0}});
       return {
         ...nouvelleVente,

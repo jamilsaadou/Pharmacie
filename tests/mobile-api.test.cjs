@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const ts=require('typescript');
 const {NextRequest}=require('next/server');
-function load(file,resolve=require){const m={exports:{}};new Function('require','module','exports',ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(resolve,m,m.exports);return m.exports;}
+function load(file,resolve=require){const m={exports:{}};new Function('require','module','exports',ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(name=>name==='@/lib/operational-data'?load('src/lib/operational-data.ts'):resolve(name),m,m.exports);return m.exports;}
 const validation=load('src/lib/mobile/validation.ts');
 const context=load('src/lib/mobile/context.ts');
 const fixture={requestKey:'sale-request-123456',items:[{medicamentId:'med-1',quantite:2}],methodePaiement:'especes'};
@@ -100,7 +100,10 @@ test('sync transmits the whole sellable catalogue with safe, stable pricing revi
   {dateExpiration:new Date('2000-02-01'),quantite:7,quantiteReservee:0,statut:'disponible'}]};
  const db={configurationESECeF:{findFirst:async({select})=>{
   assert.equal(select.token,undefined);return {id:'conf',nim:'device',modePrix:'TTC',catalogueFiscal:{taxes:{b:19},secret:'private'}};
- }},medicament:{findMany:async()=>[product]}};
+ }},medicament:{findMany:async({where})=>{
+ assert.deepEqual(where.id.not,{startsWith:'ex-v1-'});
+ return [product];
+ }}};
  const deps={'@/lib/prisma':{prisma:db},'@/utils/stampDuty':load('src/utils/stampDuty.ts'),
   '@/lib/stock-ledger':load('src/lib/stock-ledger.ts'),'./auth':{digest},'./validation':validation};
  const sync=load('src/lib/mobile/sync.ts',k=>deps[k]||require(k));

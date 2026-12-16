@@ -1,3 +1,4 @@
+import { operational } from '@/lib/operational-data';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireUser } from '@/lib/session';
@@ -24,7 +25,7 @@ function validate(collection: string, data: any, creating: boolean) {
     if (data.statut === 'rembourse' && data.montantRembourse !== data.montantCouvert) throw new Error('Un dossier remboursé doit être soldé.');
   }
 }
-export async function GET(request: NextRequest, context: Context) { try { await requireUser(); const { def } = await definition(context); return NextResponse.json(await (prisma[def.model] as any).findMany()); } catch (error) { return apiError(error); } }
+export async function GET(request: NextRequest, context: Context) { try { await requireUser(); const { def } = await definition(context); return NextResponse.json(await (prisma[def.model] as any).findMany({where:operational})); } catch (error) { return apiError(error); } }
 async function mutate(request: NextRequest, context: Context, creating: boolean) {
   try {
     const user = await requireUser(); if (!['admin','pharmacien'].includes(user.role)) throw new Error('ADMIN_REQUIRED');

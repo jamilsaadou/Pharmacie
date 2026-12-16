@@ -1,0 +1,222 @@
+.register {
+  --ink: #18392f;
+  --line: #dae6e0;
+  color: var(--ink);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.reg-title,
+.reg-bar,
+.reg-tools,
+.reg-tabs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.reg-title,
+.reg-bar {
+  justify-content: space-between;
+}
+.reg-title small {
+  font-weight: 700;
+  letter-spacing: 0.17em;
+  color: #237754;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+.register .reg-title h1 {
+  font-size: clamp(24px, 3vw, 34px);
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+  font-weight: 750;
+}
+.reg-box,
+.reg-kpi {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: white;
+  overflow: hidden;
+  box-shadow: 0 3px 8px #143e2812;
+}
+.reg-filters {
+  display: grid;
+  grid-template-columns: 1.5fr repeat(3, 1fr);
+  gap: 12px;
+  padding: 18px 18px 0;
+}
+.reg-tools {
+  align-items: flex-end;
+  padding: 14px 18px 18px;
+}
+.reg-bar {
+  padding: 13px 18px;
+  color: #54685e;
+  font-size: 13px;
+}
+.reg-bar b {
+  font-size: 16px;
+  color: var(--ink);
+}
+.register :is(.reg-tools, .reg-filters) label {
+  display: grid;
+  gap: 5px;
+  color: #516159;
+  font-weight: 600;
+  font-size: 13px;
+  min-width: 0;
+}
+.register :is(input, select) {
+  font-size: 14px;
+  background: white;
+  border: 1px solid #cdded6;
+  border-radius: 9px;
+  padding: 8px 10px;
+  min-height: 40px;
+  color: #1b342c;
+  font-weight: 450;
+  min-width: 0;
+}
+.reg-filters :is(input, select) {
+  width: 100%;
+}
+.register :is(.reg-title, .reg-tools, .reg-bar, .reg-tabs) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: #fff;
+  border: 1px solid var(--line);
+  color: #196849;
+  border-radius: 10px;
+  font-weight: 600;
+  padding: 9px 12px;
+  min-height: 40px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.register :is(.reg-title, .reg-tools, .reg-bar, .reg-tabs) button:hover {
+  background: #eff8f4;
+}
+.register :is(.reg-tools, .reg-tabs) button[aria-pressed='true'] {
+  color: white;
+  background: #176946;
+  border-color: #176946;
+}
+.register button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.reg-scroll {
+  overflow: auto;
+  max-height: 62vh;
+  overscroll-behavior: contain;
+}
+.register table {
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.register table th,
+.register table td {
+  padding: 13px 16px;
+  min-width: fit-content;
+  border-bottom: 1px solid #e5ede8;
+  vertical-align: top;
+}
+.register table th {
+  background: #e9f3ee !important;
+  color: #274e40 !important;
+  position: sticky;
+  top: 0;
+  white-space: nowrap;
+  z-index: 1;
+  font-weight: 650;
+}
+.register table td.text-right {
+  white-space: nowrap;
+}
+.register table tbody tr:nth-child(even) {
+  background: #f8faf9;
+}
+.register table tbody tr:hover {
+  background: #eff9f4;
+}
+.register table td small,
+.register details {
+  display: block;
+  color: #597068;
+  font-size: 13px;
+  margin-top: 3px;
+}
+.register table td.reg-message {
+  min-width: 245px;
+  width: 42%;
+  overflow-wrap: anywhere;
+}
+.register summary {
+  cursor: pointer;
+  color: #176946;
+  font-weight: 600;
+}
+.reg-pill {
+  display: inline-block;
+  white-space: nowrap;
+  color: #245490;
+  background: #eaf2ff;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.reg-pill:is(.create, .login, .sale) {
+  background: #def6eb;
+  color: #176443;
+}
+.reg-pill:is(.delete, .cancel) {
+  background: #ffebeb;
+  color: #9e3028;
+}
+.reg-pill.logout {
+  background: #edf0f4;
+  color: #455468;
+}
+.reg-kpi {
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.reg-net .reg-kpi:last-child {
+  background: #124e3b;
+}
+.reg-net .reg-kpi:last-child p {
+  color: white;
+}
+@media (max-width: 1100px) {
+  .reg-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 620px) {
+  .reg-filters {
+    grid-template-columns: 1fr;
+  }
+  .reg-tools label {
+    flex: 1 1 125px;
+  }
+  .reg-tools input {
+    width: 100%;
+  }
+  .reg-bar,
+  .reg-tools {
+    padding: 12px;
+  }
+  .register .reg-tabs button {
+    flex: auto;
+    padding: 8px;
+  }
+  .register table td {
+    min-width: 108px;
+  }
+}

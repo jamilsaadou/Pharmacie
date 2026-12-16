@@ -1,10 +1,11 @@
+import { operational, operationalId } from '@/lib/operational-data';
 import {transferLot,expiryFloor} from '@/lib/stock-ledger';
 import {loadCatalogue} from '@/lib/catalogue/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireUser } from '@/lib/session';
 import { apiError } from '@/lib/api-error';
-export async function GET() { try { await requireUser(); const [rayons, medicamentsRayons, transferts, medicaments] = await Promise.all([prisma.rayon.findMany(), prisma.medicamentRayon.findMany(), prisma.transfertRayon.findMany({ orderBy: { date: 'desc' } }), loadCatalogue()]); return NextResponse.json({ rayons, medicamentsRayons, transferts, medicaments }); } catch (error) { return apiError(error); } }
+export async function GET() { try { await requireUser(); const [rayons, medicamentsRayons, transferts, medicaments] = await Promise.all([prisma.rayon.findMany({where:operational}), prisma.medicamentRayon.findMany({where:{medicamentId:operationalId,rayonId:operationalId}}), prisma.transfertRayon.findMany({where:{medicamentId:operationalId,rayonId:operationalId}, orderBy: { date: 'desc' } }), loadCatalogue()]); return NextResponse.json({ rayons, medicamentsRayons, transferts, medicaments }); } catch (error) { return apiError(error); } }
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser(); if (!['admin','pharmacien'].includes(user.role)) throw new Error('ADMIN_REQUIRED');

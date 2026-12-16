@@ -1,3 +1,4 @@
+import { operational } from '@/lib/operational-data';
 import {prisma} from '@/lib/prisma';
 import {mobileStamp} from '@/utils/stampDuty';
 import {expiryFloor,summarizeLots} from '@/lib/stock-ledger';
@@ -22,6 +23,7 @@ export function version(p:{prix:number;nom:string;groupeTaxation:string;conditio
 
 export async function snapshot() {
   const [fiscal,products]=await Promise.all([pricing(),prisma.medicament.findMany({
+    where:operational,
     orderBy:[{nom:'asc'},{id:'asc'}],
     select:{id:true,nom:true,prix:true,categorie:true,codeBarres:true,dosage:true,forme:true,prescription:true,groupeTaxation:true,seuilAlerte:true,
       conditionnements:{where:{actif:true},select:{id:true,nom:true,actif:true,facteur:true,prixVente:true,codeBarres:true}},

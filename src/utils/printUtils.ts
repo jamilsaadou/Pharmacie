@@ -16,18 +16,15 @@ interface PrintDocumentOptions {
   footer?: string;
 }
 
-const defaultHeaderInfo: PrintHeaderInfo = {
-  pharmacieName: "Pharmacie Garkuwa",
-  pharmacieAddress: "Niamey, Niger",
-  pharmaciePhone: "+227 XX XX XX XX",
-  pharmacieEmail: "contact@garkuwa.ne"
-};
+function headerText(value?:string){
+  return (value || '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+}
 
 /**
  * Génère et imprime un document
  */
 export function printDocument(options: PrintDocumentOptions) {
-  const { title, documentNumber, date, headerInfo = defaultHeaderInfo, content, footer } = options;
+  const { title, documentNumber, date, headerInfo = {}, content, footer } = options;
 
   const printContent = `
     <!DOCTYPE html>
@@ -325,10 +322,9 @@ export function printDocument(options: PrintDocumentOptions) {
       </head>
       <body>
         <div class="header">
-          <h1>${headerInfo.pharmacieName}</h1>
+          <h1>${headerText(headerInfo.pharmacieName)}</h1>
           <div class="pharmacie-info">
-            ${headerInfo.pharmacieAddress}<br>
-            Tél: ${headerInfo.pharmaciePhone} | Email: ${headerInfo.pharmacieEmail}
+            ${[headerInfo.pharmacieAddress, headerInfo.pharmaciePhone, headerInfo.pharmacieEmail].filter(Boolean).map(headerText).join('<br>')}
           </div>
         </div>
         

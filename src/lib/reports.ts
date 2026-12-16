@@ -1,3 +1,5 @@
+import {boundary,dayInNiamey} from '@/lib/activity';
+import { operational } from '@/lib/operational-data';
 import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 
@@ -236,7 +238,7 @@ async function computeSalesReport(
 
   // Ventes incomplètes : ventes non finalisées (panier resté « en_cours ») sur la période.
   const nombreVentesIncompletes = await prisma.vente.count({
-    where: { statut: 'en_cours', date: { gte: debut, lte: fin } },
+    where: { ...operational, statut: 'en_cours', date: { gte: debut, lte: fin } },
   });
 
   const parTypeEtGroupe = Array.from(matrix.values())
@@ -308,11 +310,9 @@ async function computeSalesReport(
   };
 }
 
-/** Début de la journée courante (minuit, heure serveur). */
+/** Début de la journée courante (minuit, heure de Niamey). */
 function startOfToday(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
+  return boundary(dayInNiamey());
 }
 
 async function lastZ(configId: string) {
@@ -358,7 +358,7 @@ export async function previewZReport(): Promise<SalesReport> {
  * Z-rapport — clôture (exigence 2.9 / 4.1). Fige la période depuis le dernier Z,
  * enregistre la clôture (numéro séquentiel + instantané) et renvoie le rapport.
  */
-export async function closeZReport(genereePar: string): Promise<SalesReport> {
+export async function closeZReport(genereePar: string, userId: string): Promise<SalesReport> {
   const config = await activeConfig();
   const meta = await buildMeta(config);
   const fin = new Date();
@@ -369,7 +369,7 @@ export async function closeZReport(genereePar: string): Promise<SalesReport> {
     // computeSalesReport lit via le client global : cohérent car la transaction ne modifie pas les factures.
     const data = await computeSalesReport(config, debut, fin, 'Z', 'quotidien');
     const report: SalesReport = { ...data, meta, numeroZ: numero, dernierZ: dernier ? { numero: dernier.numero, fin: dernier.fin.toISOString() } : null };
-    await tx.rapportZ.create({
+    const closed = await tx.rapportZ.create({
       data: {
         numero,
         configurationId: config.id,
@@ -379,6 +379,10 @@ export async function closeZReport(genereePar: string): Promise<SalesReport> {
         donnees: JSON.parse(JSON.stringify(report)),
       },
     });
+    await tx.auditLog.create({data:{
+      module:'rapports',action:'create',userId,userName:genereePar,targetId:closed.id,
+      message:'Clôture du rapport Z n° '+numero,
+    }});
     return report;
   });
 }
@@ -455,10 +459,10 @@ export async function generateAReport(params: { debut?: Date; fin?: Date }): Pro
   };
 }
 
-export async function listZReports(limit = 50) {
+export async function listZReports(limit = 50, before?: number) {
   const config = await prisma.configurationESECeF.findFirst({ where: { actif: true } });
   const rows = await prisma.rapportZ.findMany({
-    where: config ? { configurationId: config.id } : {},
+    where: { configurationId: config?.id, numero: before ? {lt:before} : undefined },
     orderBy: { numero: 'desc' },
     take: limit,
     select: { id: true, numero: true, debut: true, fin: true, genereePar: true, dateCreation: true },

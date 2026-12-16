@@ -1,3 +1,4 @@
+import { operationalId } from '@/lib/operational-data';
 import {mobileStampItem} from '@/utils/stampDuty';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
@@ -119,6 +120,7 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         const params = request.nextUrl.searchParams, {page,limit,skip} = pageParams(params), q = (params.get('q') || '').trim();
         if (q.length > 100) fail(400,'VALIDATION_ERROR','Recherche limitée à 100 caractères.');
         const where: Prisma.MedicamentWhereInput = q ? {OR:[{nom:{contains:q,mode:'insensitive'}},{codeBarres:{equals:q}},{conditionnements:{some:{codeBarres:q,actif:true}}}]} : {};
+        where.id = operationalId;
         const result = await prisma.$transaction(async tx => {
           const total = await tx.medicament.count({where});
           const products = await tx.medicament.findMany({where,skip,take:limit,orderBy:[{nom:'asc'},{id:'asc'}],select:{id:true,nom:true,prix:true,codeBarres:true,dosage:true,forme:true,prescription:true,groupeTaxation:true,seuilAlerte:true,conditionnements:{where:{actif:true}},lots:{select:{quantite:true,quantiteReservee:true,statut:true,dateExpiration:true}}}});
@@ -145,6 +147,7 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         const params=request.nextUrl.searchParams,{page,limit,skip}=pageParams(params),q=(params.get('q')||'').trim();
         if(q.length>100)fail(400,'VALIDATION_ERROR','Recherche limitée à 100 caractères.');
         const where:Prisma.ClientWhereInput=q?{OR:[{nom:{contains:q,mode:'insensitive'}},{prenom:{contains:q,mode:'insensitive'}},{telephone:{contains:q}}]}:{};
+        where.id = operationalId;
         const [total,data]=await prisma.$transaction([prisma.client.count({where}),prisma.client.findMany({where,skip,take:limit,orderBy:[{nom:'asc'},{id:'asc'}],select:{id:true,nom:true,prenom:true,nif:true,telephone:true,adresse:true}})]);
         return json({data,total,page,limit});
       }
@@ -152,7 +155,7 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         await requireUser(false,'ventes');
         const params=request.nextUrl.searchParams,{page,limit,skip}=pageParams(params),statut=params.get('statut');
         if(statut&&!['en_cours','terminee','annulee'].includes(statut))fail(400,'VALIDATION_ERROR','Statut invalide.');
-        const where:Prisma.VenteWhereInput={operateurId:manager?undefined:user.id,date:dateRange(params),...(statut?{statut}:{})};
+        const where:Prisma.VenteWhereInput={id:operationalId,operateurId:manager?undefined:user.id,date:dateRange(params),...(statut?{statut}:{})};
         const [total,data]=await prisma.$transaction([prisma.vente.count({where}),prisma.vente.findMany({where,skip,take:limit,orderBy:[{date:'desc'},{id:'desc'}],include:saleInclude})]);
         return json({data:data.map(v=>saleDto(v,manager)),total,page,limit});
       }
@@ -162,7 +165,7 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         // Check replay before looking up current prices or requiring a new cash session.
         const old=await prisma.vente.findUnique({where:{cle:user.id+':mobile:'+b.requestKey},include:saleInclude});
         if(old){if(old.empreinte!==fingerprint)fail(409,'IDEMPOTENCY_CONFLICT','Cette clé a déjà été utilisée avec un autre contenu.');return json({vente:saleDto(old),replayed:true});}
-        const products=await prisma.medicament.findMany({where:{id:{in:b.items.map(i=>i.medicamentId)}},include:{conditionnements:true}});
+        const products=await prisma.medicament.findMany({where:{id:{...operationalId,in:b.items.map(i=>i.medicamentId)}},include:{conditionnements:true}});
         if(b.fiscalRevision) {
           const {pricing,version}=await import('@/lib/mobile/sync');
           const fiscal=await pricing();
@@ -236,11 +239,11 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
       }
       if((manager?route==='situation':route==='me/situation')&&method==='GET') {
         await requireUser(false,'ventes');
-        const date=dateRange(request.nextUrl.searchParams),operateurId=manager?undefined:user.id,where={operateurId,date};
+        const date=dateRange(request.nextUrl.searchParams),operateurId=manager?undefined:user.id,where={id:operationalId,operateurId,date};
         const situation = await prisma.$transaction(async tx => {
           const byStatus = await tx.vente.groupBy({by:['statut'],where,_count:{_all:true}});
           const completed = await tx.vente.groupBy({by:['typeFacture','operateurId','vendeur'],where:{...where,statut:'terminee',factureESECeF:{statut:'certifiee'}},_sum:{total:true},_count:{_all:true}});
-          const payments = await tx.encaissement.groupBy({by:['mode'],where:{vente:{operateurId},date},_sum:{montant:true},_count:{_all:true}});
+          const payments = await tx.encaissement.groupBy({by:['mode'],where:{vente:{id:operationalId,operateurId},date},_sum:{montant:true},_count:{_all:true}});
           const blank = (id:string|null,nom:string) => ({
             id,nom,nombre:0,net:0,ventes:0,avoirs:0,brut:0,montantAvoirs:0,enAttente:0,annulees:0
           });
@@ -255,7 +258,7 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
             const roster=await tx.utilisateur.findMany({where:{actif:true},select:{id:true,prenom:true,nom:true}});
             for(const member of roster) agentFor(member.id,(member.prenom+' '+member.nom).trim());
             const unresolved=await tx.vente.groupBy({
-              by:['operateurId','vendeur','statut'],where:{date,statut:{in:['en_cours','annulee']}},_count:{_all:true}
+              by:['operateurId','vendeur','statut'],where:{id:operationalId,date,statut:{in:['en_cours','annulee']}},_count:{_all:true}
             });
             for(const row of unresolved) {
               const agent=agentFor(row.operateurId,row.vendeur);

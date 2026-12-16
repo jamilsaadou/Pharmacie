@@ -4,7 +4,6 @@ import { WorkspaceHeader } from '@/components/layout/PharmacyNavigation';
 import dynamic from 'next/dynamic';
 import React, { useState } from 'react';
 import Sidebar from '@/components/layout/Sidebar';
-const ExamplesGuide = dynamic(()=>import('@/components/features/ExamplesGuide'));
 const Dashboard = dynamic(() => import('@/components/features/Dashboard'), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
 const StockOperations = dynamic(() => import('@/components/features/StockOperations'));
 const CashManagement = dynamic(() => import('@/components/features/CashManagement'));
@@ -38,7 +37,6 @@ import { isVentesAccessId } from '@/constants/ventesAccess';
 
 // Mapping des sous-menus vers leur module parent
 const SUBMENU_TO_PARENT: Record<string, ModuleId> = {
-  'exemples': 'dashboard',
   'stock-suivi': 'stock',
   'facture-vente': 'ventes',
   'facture-acompte': 'ventes',
@@ -78,7 +76,6 @@ export default function Home() {
 
   const renderContent = () => {
     switch (safeActiveSection) {
-      case 'exemples': return <ExamplesGuide onNavigate={setActiveSection} canAccess={checkAccess}/>;
       case 'dashboard':
         return <Dashboard />;
       case 'stock':

@@ -1,175 +1,304 @@
 'use client';
+import { useState, useEffect } from 'react';
+import { RefreshCw, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  actions,
+  domains,
+  label,
+  dayInNiamey,
+  type ActivityPage,
+} from '@/lib/activity';
+import './register.css';
 
-import React, { useMemo, useState } from 'react';
-import { Activity, Filter, Trash2, Search, Calendar as CalendarIcon, User as UserIcon, Layers } from 'lucide-react';
-import { Card } from '@/components/ui/Card';
-import Input from '@/components/ui/Input';
-import Button from '@/components/ui/Button';
-import { Select } from '@/components/ui/Select';
-import { useAuditLog } from '@/hooks/useAuditLog';
-import { AuditAction, ModuleId } from '@/types';
+const initial = {
+  q: '',
+  userId: '',
+  module: '',
+  action: '',
+  dateDebut: '',
+  dateFin: '',
+};
+const date = new Intl.DateTimeFormat('fr-FR', {
+  dateStyle: 'short',
+  timeZone: 'Africa/Niamey',
+});
+const time = new Intl.DateTimeFormat('fr-FR', {
+  timeStyle: 'medium',
+  timeZone: 'Africa/Niamey',
+});
 
 export default function LogsManagement() {
-  const { logs, filterLogs, clearLogs, modules, actions, utilisateurs } = useAuditLog();
-
-  const [q, setQ] = useState('');
-  const [module, setModule] = useState<ModuleId | 'system' | ''>('');
-  const [action, setAction] = useState<AuditAction | ''>('');
-  const [userId, setUserId] = useState<string>('');
-  const [dateDebut, setDateDebut] = useState<string>('');
-  const [dateFin, setDateFin] = useState<string>('');
-
-  const filtered = useMemo(() => {
-    return filterLogs({
-      q,
-      module: module || undefined,
-      action: action || undefined,
-      userId: userId || undefined,
-      dateDebut: dateDebut ? new Date(dateDebut) : undefined,
-      dateFin: dateFin ? new Date(dateFin + 'T23:59:59') : undefined,
-    });
-  }, [q, module, action, userId, dateDebut, dateFin, filterLogs]);
-
+  const [filters, setFilters] = useState(initial);
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(25);
+  const [refresh, setRefresh] = useState(0);
+  const [data, setData] = useState<ActivityPage>();
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(true);
+  const invalid = !!filters.dateFin && filters.dateFin < filters.dateDebut;
+  function apply(values: Partial<typeof initial>) {
+    setFilters({ ...filters, ...values });
+    setPage(1);
+  }
+  useEffect(() => {
+    if (invalid) return;
+    const abort = new AbortController();
+    setPending(true);
+    setError('');
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          ...filters,
+          page: String(page),
+          size: String(size),
+        });
+        const res = await fetch('/api/logs?' + params, {
+          signal: abort.signal,
+          cache: 'no-store',
+        });
+        if (!res.ok) throw Error();
+        const result = await res.json();
+        if (!abort.signal.aborted) setData(result);
+      } catch {
+        if (!abort.signal.aborted)
+          setError(
+            'Chargement du journal impossible. Réessayez en actualisant.',
+          );
+      } finally {
+        if (!abort.signal.aborted) setPending(false);
+      }
+    }, 200);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [filters, page, size, refresh, invalid]);
+  const visible = !invalid && !pending && !error && data;
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-emerald-100">
-            <Activity className="w-5 h-5 text-emerald-700" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">Journal d'activité</h1>
-            <p className="text-gray-600">Suivi des actions des utilisateurs</p>
-          </div>
+    <div className="register space-y-5">
+      <header className="reg-title">
+        <div>
+          <small>Traçabilité</small>
+          <h1>Journal d’activité</h1>
         </div>
-        <p className="text-sm text-slate-500">Historique conservé · consultation et filtres</p>
-      </div>
-
-      {/* Filtres */}
-      <Card className="p-4">
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-          <div className="md:col-span-2">
-            <div className="relative">
-              <Input
-                type="text"
-                placeholder="Rechercher (message, utilisateur, module, cible...)"
-                value={q}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQ(e.target.value)}
-                className="pl-9"
-              />
-              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            </div>
-          </div>
-          <Select
-            label="Module"
-            value={module}
-            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setModule(e.target.value as any)}
-          >
-            <option value="">Tous</option>
-            {modules.map((m) => (
-              <option key={m} value={m}>{m}</option>
-            ))}
-          </Select>
-          <Select
-            label="Action"
-            value={action}
-            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setAction(e.target.value as any)}
-          >
-            <option value="">Toutes</option>
-            {actions.map((a) => (
-              <option key={a} value={a}>{a}</option>
-            ))}
-          </Select>
-          <Select
-            label="Utilisateur"
-            value={userId}
-            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setUserId(e.target.value)}
-          >
-            <option value="">Tous</option>
-            {utilisateurs.map((u) => (
-              <option key={u.id} value={u.id}>{`${u.prenom} ${u.nom}`}</option>
-            ))}
-          </Select>
-          <div className="grid grid-cols-2 gap-2 md:col-span-2">
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Date début</label>
-              <div className="relative">
-                <Input type="date" value={dateDebut} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDateDebut(e.target.value)} className="pl-9" />
-                <CalendarIcon className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Date fin</label>
-              <div className="relative">
-                <Input type="date" value={dateFin} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDateFin(e.target.value)} className="pl-9" />
-                <CalendarIcon className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              </div>
-            </div>
-          </div>
-        </div>
-      </Card>
-
-      {/* Liste des logs */}
-      <Card className="overflow-hidden">
-        <div tabIndex={0} role="region" aria-label="Tableau de données à défilement horizontal" className="ph-table-scroll overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Utilisateur</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Module</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Message</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Cible</th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
-              {filtered.map((log) => (
-                <tr key={log.id} className="hover:bg-gray-50">
-                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
-                    {new Date(log.date).toLocaleString('fr-FR')}
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
-                    <div className="flex items-center gap-2">
-                      <UserIcon className="w-4 h-4 text-gray-500" />
-                      {log.userName || '—'}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-900">
-                    <div className="flex items-center gap-2">
-                      <Layers className="w-4 h-4 text-gray-500" />
-                      {log.module}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-sm">
-                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                      log.action === 'create' ? 'bg-emerald-100 text-emerald-800' :
-                      log.action === 'update' ? 'bg-blue-100 text-blue-800' :
-                      log.action === 'delete' ? 'bg-red-100 text-red-800' :
-                      'bg-gray-100 text-gray-800'
-                    }`}>
-                      {log.action}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-sm text-gray-700">
-                    {log.message}
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-xs text-gray-600">
-                    {log.targetType ? `${log.targetType}${log.targetId ? ` #${log.targetId}` : ''}` : '—'}
-                  </td>
-                </tr>
+        <button onClick={() => setRefresh((v) => v + 1)}>
+          <RefreshCw size={15} />
+          Actualiser
+        </button>
+      </header>
+      <div className="reg-box">
+        <div className="reg-filters">
+          <label>
+            Recherche
+            <input
+              type="search"
+              placeholder="Opération, auteur, référence"
+              value={filters.q}
+              onChange={(e) => apply({ q: e.target.value })}
+            />
+          </label>
+          <label>
+            Domaine
+            <select
+              value={filters.module}
+              onChange={(e) => apply({ module: e.target.value, action: '' })}
+            >
+              <option value="">Tous les domaines</option>
+              {data?.modules.map((v) => (
+                <option key={v} value={v}>
+                  {label(domains, v)}
+                </option>
               ))}
-            </tbody>
-          </table>
-          {filtered.length === 0 && (
-            <div className="text-center py-8 text-gray-500">
-              <Activity className="w-12 h-12 mx-auto mb-2 opacity-50" />
-              Aucun log pour ces filtres
-            </div>
-          )}
+            </select>
+          </label>
+          <label>
+            Action
+            <select
+              value={filters.action}
+              onChange={(e) => apply({ action: e.target.value })}
+            >
+              <option value="">Toutes les actions</option>
+              {data?.actions.map((v) => (
+                <option key={v} value={v}>
+                  {label(actions, v)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Auteur
+            <select
+              value={filters.userId}
+              onChange={(e) => apply({ userId: e.target.value })}
+            >
+              <option value="">Tous les auteurs</option>
+              {data?.authors.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
-      </Card>
+        <div className="reg-tools">
+          <label>
+            Du
+            <input
+              type="date"
+              value={filters.dateDebut}
+              onChange={(e) => apply({ dateDebut: e.target.value })}
+            />
+          </label>
+          <label>
+            Au
+            <input
+              type="date"
+              value={filters.dateFin}
+              onChange={(e) => apply({ dateFin: e.target.value })}
+            />
+          </label>
+          {[1, 7, 30].map((n) => (
+            <button
+              key={n}
+              aria-pressed={
+                filters.dateDebut === dayInNiamey(n - 1) &&
+                filters.dateFin === dayInNiamey()
+              }
+              onClick={() =>
+                apply({ dateDebut: dayInNiamey(n - 1), dateFin: dayInNiamey() })
+              }
+            >
+              {n === 1 ? 'Aujourd’hui' : n + ' jours'}
+            </button>
+          ))}
+          <button onClick={() => apply(initial)}>
+            <RotateCcw size={14} />
+            Réinitialiser
+          </button>
+        </div>
+      </div>
+      {invalid || error ? (
+        <p role="alert" className="text-rose-700">
+          {invalid ? 'La date de fin précède la date de début.' : error}
+        </p>
+      ) : (
+        <section className="reg-box" aria-busy={pending}>
+          <div className="reg-bar">
+            <b aria-live="polite">
+              {visible
+                ? data.total.toLocaleString('fr-FR') +
+                  ' opération' +
+                  (data.total > 1 ? 's' : '')
+                : 'Chargement…'}
+            </b>
+            <span>Heure de Niamey</span>
+          </div>
+          <div
+            className="reg-scroll"
+            tabIndex={0}
+            role="region"
+            aria-label="Opérations"
+          >
+            <table>
+              <thead>
+                <tr>
+                  {[
+                    'Date et heure',
+                    'Auteur',
+                    'Action',
+                    'Domaine',
+                    'Opération et référence',
+                  ].map((t) => (
+                    <th key={t} scope="col">
+                      {t}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {visible &&
+                  data.rows.map((row) => (
+                    <tr key={row.id}>
+                      <td>
+                        {date.format(new Date(row.date))}
+                        <small>{time.format(new Date(row.date))}</small>
+                      </td>
+                      <td>
+                        <strong>{row.author}</strong>
+                      </td>
+                      <td>
+                        <span className={'reg-pill ' + row.action}>
+                          {label(actions, row.action)}
+                        </span>
+                      </td>
+                      <td>{label(domains, row.module)}</td>
+                      <td className="reg-message">
+                        {row.message}
+                        {row.reference &&
+                          !row.message.includes(row.reference) && (
+                            <small>{row.reference}</small>
+                          )}
+                        {(row.notes.length > 0 || row.targetId) && (
+                          <details>
+                            <summary>Détails</summary>
+                            {row.notes.map((n) => (
+                              <div key={n}>{n}</div>
+                            ))}
+                            {row.targetId && (
+                              <small>Identifiant · {row.targetId}</small>
+                            )}
+                          </details>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                {visible && !data.total && (
+                  <tr>
+                    <td colSpan={5} className="text-center">
+                      Aucune opération pour ces critères.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="reg-bar">
+            <label>
+              Lignes{' '}
+              <select
+                value={size}
+                onChange={(e) => {
+                  setSize(+e.target.value);
+                  setPage(1);
+                }}
+              >
+                {[10, 25, 50, 100].map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+            </label>
+            {data && (
+              <div className="flex items-center gap-3">
+                <button
+                  aria-label="Page précédente"
+                  disabled={pending || data.page <= 1}
+                  onClick={() => setPage(data.page - 1)}
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                {data.page} / {Math.max(1, Math.ceil(data.total / size))}
+                <button
+                  aria-label="Page suivante"
+                  disabled={pending || data.page * size >= data.total}
+                  onClick={() => setPage(data.page + 1)}
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

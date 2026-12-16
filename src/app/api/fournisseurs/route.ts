@@ -1,3 +1,4 @@
+import { operational } from '@/lib/operational-data';
 import { apiError } from '@/lib/api-error';
 import { requireUser } from '@/lib/session';
 import { NextRequest, NextResponse } from 'next/server';
@@ -8,6 +9,7 @@ export async function GET() {
   try {
     await requireUser();
     const fournisseurs = await prisma.fournisseur.findMany({
+      where: operational,
       orderBy: {
         dateAjout: 'desc',
       },

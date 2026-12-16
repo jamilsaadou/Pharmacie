@@ -1,3 +1,4 @@
+import { operational } from '@/lib/operational-data';
 import { apiError } from '@/lib/api-error';
 import { requireUser } from '@/lib/session';
 import { NextRequest, NextResponse } from 'next/server';
@@ -16,7 +17,7 @@ export async function GET(request: NextRequest) {
     const dateFin = searchParams.get('dateFin');
 
     // Construction des filtres
-    const where: any = {};
+    const where: any = { ...operational };
 
     if (fournisseurId) {
       where.fournisseurId = fournisseurId;

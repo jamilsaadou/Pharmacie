@@ -1,3 +1,4 @@
+import { operationalId } from '@/lib/operational-data';
 import { apiError } from '@/lib/api-error';
 import { requireUser } from '@/lib/session';
 import { NextRequest, NextResponse } from 'next/server';
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
     const statut = searchParams.get('statut');
 
     // Construire le filtre
-    const where: any = {};
+    const where: any = { venteId: operationalId };
     
     if (statut) {
       where.statut = statut;

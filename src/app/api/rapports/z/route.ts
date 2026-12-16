@@ -19,7 +19,7 @@ export async function GET() {
 export async function POST() {
   try {
     const user = await requireUser(false, 'rapports');
-    return NextResponse.json(await closeZReport(actorName(user)));
+    return NextResponse.json(await closeZReport(actorName(user),user.id));
   } catch (error) {
     return apiError(error);
   }

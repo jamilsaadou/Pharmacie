@@ -1,5 +1,6 @@
 'use client';
 
+import {useFiscalConfiguration} from '@/hooks/useFiscalConfiguration';
 import React, { useState, useMemo } from 'react';
 import {
   Check,
@@ -56,6 +57,7 @@ interface CommandeWithRelations {
 }
 
 export default function CommandeManagement() {
+  const {configuration} = useFiscalConfiguration();
   const {
     commandes,
     loading,
@@ -235,6 +237,12 @@ export default function CommandeManagement() {
     `;
 
     printDocument({
+      headerInfo: {
+        pharmacieName: configuration?.nomEtablissement,
+        pharmacieAddress: configuration?.adresse,
+        pharmaciePhone: configuration?.telephone,
+        pharmacieEmail: configuration?.email,
+      },
       title: 'BON DE COMMANDE',
       documentNumber: commande.numeroCommande,
       date: formatDate(commande.date),

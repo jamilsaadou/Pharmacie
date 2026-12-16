@@ -1,7 +1,7 @@
 'use client';
 import { useFiscalConfiguration } from '@/hooks/useFiscalConfiguration';
 import { useEffect, useState } from 'react';
-import { FlaskConical, HeartPulse, LayoutDashboard, Package, ShoppingBasket, Users, Truck, ShoppingBag, ChartNoAxesCombined, Bell, Settings2, ShieldCheck, FileCheck2, FileBarChart2, History, ChevronDown, LogOut, Menu, X, Store, Plus } from 'lucide-react';
+import { HeartPulse, LayoutDashboard, Package, ShoppingBasket, Users, Truck, ShoppingBag, ChartNoAxesCombined, Bell, Settings2, ShieldCheck, FileCheck2, FileBarChart2, History, ChevronDown, LogOut, Menu, X, Store, Plus } from 'lucide-react';
 const groups = [
   { label: 'VOTRE ACTIVITÉ', items: [{ id: 'dashboard', name: 'Vue d’ensemble', icon: LayoutDashboard }, { id: 'ventes', name: 'Ventes & facturation', icon: ShoppingBasket }, { id: 'stock', name: 'Stock & médicaments', icon: Package }, { id: 'stock-suivi', name: 'Lots & inventaires', icon: Package }, { id: 'caisse', name: 'Caisse', icon: ShoppingBag }, { id: 'rayons', name: 'Rayons', icon: Store }, { id: 'clients', name: 'Clients', icon: Users }] },
   { label: 'APPROVISIONNEMENT', items: [{ id: 'commandes', name: 'Commandes & entrées', icon: ShoppingBag }, { id: 'fournisseurs', name: 'Fournisseurs', icon: Truck }, { id: 'assurances', name: 'Assurances', icon: ShieldCheck }, { id: 'remboursements', name: 'Remboursements', icon: History }] },
@@ -28,9 +28,7 @@ export function PharmacyNavigation({ activeSection, onSectionChange, canAccess =
 }
 export function WorkspaceHeader({ onNavigate, demo = false }: { onNavigate: (s: string) => void; demo?: boolean }) {
   const [error, setError] = useState('');
-  const [examplesActive,setExamplesActive]=useState(false);
-  useEffect(()=>{if(!demo)fetch('/api/examples',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>setExamplesActive(!!d?.installed)).catch(()=>{});},[demo]);
   const { configuration } = useFiscalConfiguration();
   useEffect(() => { const listener = (event: Event) => setError((event as CustomEvent<string>).detail); window.addEventListener('pharmacare:error', listener); return () => window.removeEventListener('pharmacare:error', listener); }, []);
-  return <><header className="ph-topbar"><span><Store size={14} /> Espace de travail <ChevronDown size={11} /> <strong>{demo ? 'Aperçu PharmaCare' : 'Ma pharmacie'}</strong></span><div>{examplesActive&&<span className="ph-example-badge"><FlaskConical size={14}/>Exemples actifs</span>}{configuration?.environnement === 'test' && <span className="ph-test-badge">DGI · Mode test</span>}<button onClick={() => onNavigate('esecef')}><ShieldCheck size={15} /> Certification</button><button className="new-sale" onClick={() => onNavigate('facture-vente')}><Plus size={14} />Nouvelle vente</button></div></header>{error && <div role="alert" className="cs-notice error" style={{ margin: '15px 25px' }}>{error}<button aria-label="Fermer le message" onClick={() => setError('')} style={{ marginLeft: 'auto' }}><X size={18} /></button></div>}</>;
+  return <><header className="ph-topbar"><span><Store size={14} /> Espace de travail <ChevronDown size={11} /> <strong>{demo ? 'Aperçu PharmaCare' : 'Ma pharmacie'}</strong></span><div>{configuration?.environnement === 'test' && <span className="ph-test-badge">DGI · Mode test</span>}<button onClick={() => onNavigate('esecef')}><ShieldCheck size={15} /> Certification</button><button className="new-sale" onClick={() => onNavigate('facture-vente')}><Plus size={14} />Nouvelle vente</button></div></header>{error && <div role="alert" className="cs-notice error" style={{ margin: '15px 25px' }}>{error}<button aria-label="Fermer le message" onClick={() => setError('')} style={{ marginLeft: 'auto' }}><X size={18} /></button></div>}</>;
 }
