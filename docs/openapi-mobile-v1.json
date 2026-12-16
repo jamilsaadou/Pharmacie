@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "PharmaCare Mobile API",
-    "version": "1.1.0",
-    "description": "PharmaCare Android. Ventes et caisses personnelles, supervision sous /gestion réservée aux administrateurs. Prix en FCFA."
+    "version": "1.3.0",
+    "description": "PharmaCare Android. Ventes personnelles et supervision administrative. L’accès supervision-mobile autorise uniquement les agrégats de /gestion/situation."
   },
   "servers": [
     {
@@ -772,6 +772,56 @@
             "description": ""
           }
         ]
+      },
+      "post": {
+        "summary": "Créer un client mobile",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "nom",
+                  "prenom"
+                ],
+                "properties": {
+                  "nom": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "prenom": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "telephone": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "nif": {
+                    "type": "string",
+                    "maxLength": 50
+                  },
+                  "adresse": {
+                    "type": "string",
+                    "maxLength": 250
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Client créé avec son identifiant"
+          },
+          "400": {
+            "description": "Données invalides"
+          },
+          "403": {
+            "description": "Accès refusé"
+          }
+        }
       }
     },
     "/ventes": {
@@ -1768,6 +1818,58 @@
             }
           }
         }
+      },
+      "post": {
+        "summary": "Créer un agent en tant qu’administrateur",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "nom",
+                  "prenom",
+                  "email",
+                  "motDePasse",
+                  "role"
+                ],
+                "properties": {
+                  "nom": {
+                    "type": "string"
+                  },
+                  "prenom": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  },
+                  "motDePasse": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 256,
+                    "writeOnly": true
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "pharmacien",
+                      "vendeur"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Agent créé"
+          },
+          "403": {
+            "description": "Accès refusé"
+          }
+        }
       }
     },
     "/gestion/equipe/{id}": {
@@ -1837,7 +1939,7 @@
     "/gestion/situation": {
       "get": {
         "operationId": "storeSummary",
-        "summary": "Administrateur • Situation globale et par agent",
+        "summary": "Administrateur ou supervision-mobile • Résultats globaux et par agent",
         "responses": {
           "200": {
             "description": "Succès",
@@ -2859,6 +2961,11 @@
       "SaleInput": {
         "type": "object",
         "properties": {
+          "remiseMontant": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Remise globale en FCFA strictement inférieure au sous-total"
+          },
           "requestKey": {
             "type": "string",
             "minLength": 16,
@@ -2894,6 +3001,43 @@
           "fiscalRevision": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
+          },
+          "timbre": {
+            "type": "object",
+            "description": "Ligne fiscale attendue, contrôlée par le serveur, sans réservation de stock",
+            "required": [
+              "code",
+              "taxGroup",
+              "quantity",
+              "price"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "TIMBRE"
+                ]
+              },
+              "taxGroup": {
+                "type": "string",
+                "enum": [
+                  "L"
+                ]
+              },
+              "quantity": {
+                "type": "integer",
+                "enum": [
+                  1
+                ]
+              },
+              "price": {
+                "type": "integer",
+                "enum": [
+                  200
+                ]
+              }
+            }
           }
         },
         "required": [
@@ -3430,6 +3574,12 @@
               },
               "montantAvoirs": {
                 "type": "number"
+              },
+              "ventes": {
+                "type": "integer"
+              },
+              "avoirs": {
+                "type": "integer"
               }
             }
           },
@@ -3467,6 +3617,24 @@
                   "type": "integer"
                 },
                 "net": {
+                  "type": "number"
+                },
+                "ventes": {
+                  "type": "integer"
+                },
+                "avoirs": {
+                  "type": "integer"
+                },
+                "enAttente": {
+                  "type": "integer"
+                },
+                "annulees": {
+                  "type": "integer"
+                },
+                "brut": {
+                  "type": "number"
+                },
+                "montantAvoirs": {
                   "type": "number"
                 }
               }
@@ -3534,6 +3702,10 @@
           },
           "referenceFactureOriginale": {
             "type": "string"
+          },
+          "caissier": {
+            "type": "string",
+            "description": "Nom du caissier enregistré lors de la vente, y compris sur les copies."
           },
           "operateur": {
             "type": "string"
@@ -3811,6 +3983,24 @@
                   },
                   "amount": {
                     "type": "number"
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "TIMBRE"
+                    ]
+                  },
+                  "taxGroup": {
+                    "type": "string",
+                    "enum": [
+                      "L"
+                    ]
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "enum": [
+                      1
+                    ]
                   }
                 }
               },
@@ -3826,6 +4016,9 @@
               "revision": {
                 "type": "string",
                 "pattern": "^[a-f0-9]{64}$"
+              },
+              "discounts": {
+                "type": "boolean"
               }
             }
           },

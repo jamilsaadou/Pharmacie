@@ -583,6 +583,7 @@ export const FacturationManagement = () => {
           ? new Date(securityElements.dateHeure).toLocaleTimeString('fr-FR')
           : now.toLocaleTimeString('fr-FR'),
 
+        caissier: vente.vendeur?.trim() || undefined,
         operateur: vente.vendeur || 'Vendeur',
         isf: config.isf || 'PHARMA-APP-001',
 

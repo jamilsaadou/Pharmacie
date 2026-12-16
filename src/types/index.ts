@@ -179,6 +179,7 @@ export type ModuleId =
   | 'assurances'
   | 'remboursements'
   | 'fournisseurs'
+  | 'supervision-mobile'
   | 'statistiques'
   | 'rapports'
   | 'alertes'

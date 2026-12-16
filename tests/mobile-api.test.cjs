@@ -36,6 +36,7 @@ test('request contexts isolate concurrent agents and preserve module permissions
 function router(db,overrides={}) {
  const user={id:'agent-a',role:'vendeur',nom:'Agent',prenom:'A'};
  const deps={
+  '@/utils/stampDuty':load('src/utils/stampDuty.ts'),
   '@/lib/prisma':{prisma:db},'@/lib/mobile/context':context,
   '@/lib/mobile/auth':{authenticateMobile:async()=>({id:'session',utilisateur:user}),digest:s=>require('node:crypto').createHash('sha256').update(s).digest('hex'),publicUser:u=>u},
   '@/lib/mobile/validation':validation,'@/lib/session':{requireUser:async()=>user},
@@ -72,7 +73,7 @@ test('mobile sale uses server catalogue price, requires a cash session and retur
  assert.equal((await res.json()).vente.statut,'terminee');
 });
 test('gestion requires an administrator before reading or writing',async()=>{
- const r=router({}, {'@/lib/session':{requireUser:async admin=>{assert.equal(admin,true);throw Error('ADMIN_REQUIRED')}}});
+ const r=router({}, {'@/lib/session':{requireUser:async (admin,module)=>{assert.ok(admin || module==='supervision-mobile');throw Error('ADMIN_REQUIRED')}}});
  for(const path of ['gestion/ventes','gestion/situation','gestion/equipe','gestion/ventes/v/document'])
    assert.equal((await request(r,path)).status,403);
  assert.equal((await request(r,'gestion/equipe/u2','POST',{actif:false})).status,403);
@@ -100,7 +101,7 @@ test('sync transmits the whole sellable catalogue with safe, stable pricing revi
  const db={configurationESECeF:{findFirst:async({select})=>{
   assert.equal(select.token,undefined);return {id:'conf',nim:'device',modePrix:'TTC',catalogueFiscal:{taxes:{b:19},secret:'private'}};
  }},medicament:{findMany:async()=>[product]}};
- const deps={'@/lib/prisma':{prisma:db},'@/lib/stampDutyConfig':{getStampDutyConfig:async()=>({amount:0,threshold:5000})},
+ const deps={'@/lib/prisma':{prisma:db},'@/utils/stampDuty':load('src/utils/stampDuty.ts'),
   '@/lib/stock-ledger':load('src/lib/stock-ledger.ts'),'./auth':{digest},'./validation':validation};
  const sync=load('src/lib/mobile/sync.ts',k=>deps[k]||require(k));
  const snapshot=await sync.snapshot();
@@ -114,7 +115,7 @@ test('sync transmits the whole sellable catalogue with safe, stable pricing revi
  assert.equal(res.status,409);assert.equal((await res.json()).error.code,'CATALOG_CHANGED');
 });
 test('management nets credits per operator without attributing their cash to the administrator',async()=>{
- const db={$transaction:async fn=>fn(db),vente:{groupBy:async({by,where})=>{
+ const db={$transaction:async fn=>fn(db),utilisateur:{findMany:async()=>[{id:'z',nom:'Z',prenom:''}]},vente:{groupBy:async({by,where})=>{
   assert.equal(where.operateurId,undefined);
   const data={operateurId:'b',vendeur:'B',_count:{_all:1}};
   return by.includes('typeFacture')?[{...data,typeFacture:'FV',_sum:{total:1300}},{...data,typeFacture:'FA',_sum:{total:200}}]:[];
@@ -122,5 +123,74 @@ test('management nets credits per operator without attributing their cash to the
  const r=router(db,{'@/lib/session':{requireUser:async()=>({role:'admin'})}});
  const result=await (await request(r,'gestion/situation')).json();
  assert.equal(result.ventesCertifiees.total,1100);
- assert.deepEqual(result.parAgent,[{id:'b',nom:'B',nombre:2,net:1100}]);
+ assert.deepEqual(result.parAgent[0],{id:'b',nom:'B',nombre:2,net:1100,ventes:1,avoirs:1,brut:1300,montantAvoirs:200,enAttente:0,annulees:0});
+ assert.equal(result.parAgent[1].ventes,0);
+ assert.equal(result.ventesCertifiees.ventes,1);
+});
+test('supervision grants only sales aggregates and keeps cash, account changes and invoices private', async()=>{
+ const {requireUser}=load('src/lib/session.ts',n=>n==='@/lib/mobile/context'?context:n==='next/headers'?{}:n==='@/lib/prisma'?{prisma:{}}:require(n));
+ const agent={role:'vendeur',id:'u',modulesSupplementaires:'["supervision-mobile"]'};
+ const db={$transaction:fn=>fn(db),utilisateur:{findMany:async()=>[]},encaissement:{groupBy:async()=>[]},
+ vente:{groupBy:async({by})=>by.length===3&&by.includes('statut')?[{operateurId:'v',vendeur:'V',statut:'en_cours',_count:{_all:2}}]:[]}};
+ const auth={authenticateMobile:async()=>({utilisateur:agent})};
+ const api=router(db,{'@/lib/session':{requireUser},'@/lib/mobile/auth':auth});
+ const res=await request(api,'gestion/situation');
+ assert.equal(res.status,200);
+ assert.equal((await res.json()).parAgent[0].enAttente,2);
+ for(const path of ['gestion/ventes','gestion/equipe','gestion/ventes/x/document'])assert.equal((await request(api,path)).status,403);
+ assert.equal((await request(api,'gestion/equipe/other','POST',{actif:false})).status,403);
+ agent.modulesSupplementaires='[]';
+ assert.equal((await request(api,'gestion/situation')).status,403);
+});
+
+test('mobile stamp applies once above 5000',()=>{
+ const duty=load('src/utils/stampDuty.ts');
+ const {mobileStamp:s}=duty;
+ assert.deepEqual([0,4999,5000,5001,100000].map(n=>duty.computeStampDuty(n,s.threshold,s.amount)),[0,0,0,200,200]);
+});
+test('mobile client creation validates names and filters fields',async()=>{
+ const r=router({client:{create:async({data})=>({id:'c',...data})}});
+ assert.equal((await request(r,'clients','POST',{nom:'  '})).status,400);
+ const res=await request(r,'clients','POST',{nom:' Ali ',prenom:'Aïcha',role:'admin'});
+ assert.equal(res.status,201);
+ assert.deepEqual(await res.json(),{id:'c',nom:'Ali',prenom:'Aïcha',telephone:null,nif:null,adresse:null});
+});
+test('mobile discount preserves exact francs over several quantities and rejects invalid amounts',async()=>{
+ const d=load('src/lib/discount.ts');
+ const shares=d.mobileShares([{taxGroup:'B',lineSubtotal:3000},{taxGroup:'A',lineSubtotal:3000}],1001);
+ assert.deepEqual(shares,[500,501]);
+ const split=d.splitDiscountedLine({quantity:3,price:833,originalPrice:1000},3000-shares[0]);
+ assert.equal(split.reduce((sum,i)=>sum+i.quantity*i.price,0),2500);
+ for(const remiseMontant of [-1,0,0.5,'100']) assert.throws(()=>validation.saleInput({...fixture,remiseMontant}));
+ const r=router({vente:{findUnique:async()=>null},medicament:{findMany:async()=>[{id:'med-1',prix:500,conditionnements:[]}]}});
+ assert.equal((await request(r,'ventes','POST',{...fixture,remiseMontant:1000})).status,400);
+});
+test('mobile account creation is admin only and restricts roles and input fields',async()=>{
+ const body={nom:'Ali',prenom:'Awa',email:'awa@example.org',motDePasse:'example-123',role:'vendeur',modulesSupplementaires:['supervision-mobile']};
+ const denied=router({}, {'@/lib/session':{requireUser:async admin=>{assert.equal(admin,true);throw Error('ADMIN_REQUIRED')}}});
+ assert.equal((await request(denied,'gestion/equipe','POST',body)).status,403);
+ const admin=router({}, {'@/app/api/utilisateurs/route':{POST:async req=>{
+ const data=await req.json();assert.equal(data.modulesSupplementaires,undefined);
+ return Response.json({...data,id:'id'});}}});
+ assert.equal((await request(admin,'gestion/equipe','POST',{...body,role:'admin'})).status,400);
+ const res=await request(admin,'gestion/equipe','POST',body);
+ assert.equal(res.status,201);assert.equal((await res.json()).motDePasse,undefined);
+});
+test('SFE 26 — 2 products + 1 tax group L stamp, without stock movement for the stamp',async()=>{
+ const duty=load('src/utils/stampDuty.ts');
+ const items=[{medicamentId:'a',quantite:1},{medicamentId:'b',quantite:1}];
+ const timbre={code:'TIMBRE',taxGroup:'L',quantity:1,price:200};
+ const products=[{id:'a',prix:3000,groupeTaxation:'A'},{id:'b',prix:4000,groupeTaxation:'B'}];
+ let calls=0;
+ const r=router({vente:{findUnique:async()=>null,findFirst:async()=>({id:'v',statut:'en_cours'})},medicament:{findMany:async()=>products}},
+ {'@/lib/business/sales':{createSale:async req=>{
+ const b=await req.json();calls++;assert.equal(b.total,7200);assert.equal(b.items.length,2);
+ assert.deepEqual(duty.mobileStampItem(b.sousTotal),{...timbre,name:'Timbre'});return Response.json({id:'v'});}}});
+ assert.equal((await request(r,'ventes','POST',{...fixture,items,timbre})).status,202);
+ for(const bad of [{price:100},{quantity:2},{taxGroup:'A'}])
+ assert.ok((await request(r,'ventes','POST',{...fixture,items,timbre:{...timbre,...bad}})).status>=400);
+ assert.equal(calls,1);
+ assert.equal(duty.mobileStampItem(5000),null);
+ assert.equal(duty.matchesStampTotals({hal:200,val:0},200),true);
+ assert.equal(duty.matchesStampTotals({hal:0,val:0},200),false);
 });

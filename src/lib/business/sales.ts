@@ -51,6 +51,9 @@ export async function createSale(request: NextRequest, options: { expectedCashId
   try {
     const currentUser = await requireUser(false,'ventes');
     const body = await request.json();
+    if (!options.requireCash && String(body.requestKey||'').startsWith('mobile:')) {
+      return NextResponse.json({error:'Préfixe réservé aux ventes mobiles.'},{status:400});
+    }
     const key = body.requestKey ? currentUser.id + ":" + String(body.requestKey) : undefined;
     const fingerprint = options.fingerprint ?? createHash("sha256").update(JSON.stringify(body)).digest("hex");
     const {

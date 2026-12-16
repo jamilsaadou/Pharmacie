@@ -17,6 +17,7 @@ const MODULES: ModuleDef[] = [
   { id: 'assurances', label: 'Assurances' },
   { id: 'remboursements', label: 'Remboursements' },
   { id: 'fournisseurs', label: 'Fournisseurs' },
+  { id: 'supervision-mobile', label: 'Supervision mobile des ventes (lecture seule)' },
   { id: 'statistiques', label: 'Statistiques' },
   { id: 'rapports', label: 'Rapports fiscaux' },
   { id: 'alertes', label: 'Alertes' },

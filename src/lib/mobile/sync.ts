@@ -1,18 +1,17 @@
 import {prisma} from '@/lib/prisma';
-import {getStampDutyConfig} from '@/lib/stampDutyConfig';
+import {mobileStamp} from '@/utils/stampDuty';
 import {expiryFloor,summarizeLots} from '@/lib/stock-ledger';
 import {digest} from './auth';
 import {canonical} from './validation';
 
 export async function pricing() {
-  const [config,stamp]=await Promise.all([
-    prisma.configurationESECeF.findFirst({where:{actif:true},select:{
+  const stamp=mobileStamp;
+  const config=await prisma.configurationESECeF.findFirst({where:{actif:true},select:{
       id:true,nomEtablissement:true,environnement:true,modePrix:true,catalogueFiscal:true,nim:true
-    }}),getStampDutyConfig()
-  ]);
+    }});
   const taxes=(config?.catalogueFiscal as {taxes?:Record<string,number>}|null)?.taxes;
   const rates=Object.fromEntries(['a','b','c','d','l'].map(k=>[k,Number(taxes?.[k]??0)]));
-  const info={name:config?.nomEtablissement,environment:config?.environnement,mode:config?.modePrix,stamp,rates,ready:!!taxes};
+  const info={discounts:true,name:config?.nomEtablissement,environment:config?.environnement,mode:config?.modePrix,stamp,rates,ready:!!taxes};
   return {...info,revision:digest(canonical([config?.id,config?.nim,info]))};
 }
 

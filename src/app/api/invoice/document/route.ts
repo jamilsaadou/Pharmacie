@@ -25,6 +25,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       environnement:issuer.environnement,pharmacieName:issuer.nomEtablissement,raisonSociale:issuer.raisonSociale,nif:record.nif,rccm:issuer.rccm,adresse:issuer.adresse,telephone:issuer.telephone,email:issuer.email,boitePostale:issuer.boitePostale,
       modePrix:record.mode.toLowerCase(),commentaires:['cmta','cmtb','cmtc','cmtd','cmte','cmtf','cmtg','cmth'].map(k=>record[k]).filter(Boolean),isf:record.isf,typeFacture:record.type,numeroFacture:facture.numeroFacture,isCopie:request.nextUrl.searchParams.get('copie')==='1',referenceFactureOriginale:record.reference,
+      caissier:facture.vente?.vendeur?.trim() || undefined,
       operateur:record.operator.name,client:record.client?{nom:record.client.name,nif:record.client.nif,adresse:record.client.address,contact:record.client.contact}:undefined,
       dateEtablissement:security.dateTime,
       items:record.items.map((item:any)=>{const rate=groups[item.taxGroup].tauxTVA;const price=item.price;return {nom:item.name,code:item.code,quantite:item.quantity,prixUnitaire:price,montant:Math.round(price*item.quantity+(Number(item.taxSpecificAmount)||0)*(record.mode.toLowerCase()==='ht'?1:1+rate/100)),groupeTaxation:item.taxGroup,taxeSpecifique:item.taxSpecificAmount,taxeSpecifiqueDesc:item.taxSpecificValue,prixOriginal:item.originalPrice,descriptionModification:item.priceModification};}),

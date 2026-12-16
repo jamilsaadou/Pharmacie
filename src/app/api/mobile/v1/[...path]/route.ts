@@ -1,3 +1,4 @@
+import {mobileStampItem} from '@/utils/stampDuty';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
@@ -18,7 +19,7 @@ import { certifyVente } from '@/lib/business/certification';
 export const runtime = 'nodejs';
 const invoiceSelect = { id:true, statut:true, uid:true, codeSECeFDGI:true, qrCode:true, dateTimeCertification:true, counters:true, errorDescription:true } satisfies Prisma.FactureESECeFSelect;
 const saleInclude = { items:true, client:{select:{id:true,nom:true,prenom:true,nif:true}}, factureESECeF:{select:invoiceSelect}, encaissement:true } satisfies Prisma.VenteInclude;
-const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers:{'Cache-Control':'no-store'} });
+const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers:{'Cache-Control':'no-store','X-PharmaCare-API':'1.3.0'} });
 async function bodyOf(request: NextRequest) {
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) fail(415, 'UNSUPPORTED_MEDIA_TYPE', 'Content-Type application/json requis.');
   const text = await request.text();
@@ -65,7 +66,22 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
     const session = await authenticateMobile(request.headers), user = session.utilisateur;
     return await mobileContext.run(user, async () => {
       if (manager) {
-        await requireUser(true);
+        if (method==='GET' && route==='situation') {
+          await requireUser(false,'supervision-mobile');
+        } else {
+          await requireUser(true);
+        }
+        if (method==='POST' && route==='equipe') {
+          const {nom,prenom,email,motDePasse,role}=await bodyOf(request);
+          if (![nom,prenom].every(v=>typeof v==='string'&&v.trim()&&v.length<=100)
+              ||typeof email!=='string'||email.length>254||!/^\S+@[^@\s]+\.[^@\s]+$/.test(email.trim())
+              ||typeof motDePasse!=='string'||motDePasse.trim().length<8||motDePasse.length>256
+              ||!['vendeur','pharmacien'].includes(role))
+            fail(400,'VALIDATION_ERROR','Nom, prénom, e-mail, rôle et mot de passe de 8 caractères minimum requis.');
+          const {POST}=await import('@/app/api/utilisateurs/route');
+          const created=await unwrap(await POST(forward(request,{nom:nom.trim(),prenom:prenom.trim(),email:email.trim().toLowerCase(),motDePasse,role})));
+          return json({id:created.id,nom:created.nom,prenom:created.prenom,role:created.role},201);
+        }
         if (method==='GET' && route==='equipe') {
           const [agents,caisses]=await prisma.$transaction([
             prisma.utilisateur.findMany({select:{id:true,nom:true,prenom:true,role:true,actif:true},orderBy:{nom:'asc'}}),
@@ -110,6 +126,20 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         },{isolationLevel:'RepeatableRead'});
         return json({...result,page,limit});
       }
+      if (route === 'clients' && method === 'POST') {
+        await requireUser(false,'clients');
+        const body=await bodyOf(request);
+        const field=(name:string,max:number,required=false)=>{
+          const value=body[name]??'';
+          if(typeof value!=='string'||value.length>max||/[\x00-\x1f\x7f]/.test(value)||(required&&!value.trim()))
+            fail(400,'VALIDATION_ERROR','Champ invalide : '+name);
+          return value.trim();
+        };
+        const data={nom:field('nom',100,true),prenom:field('prenom',100,true),
+          telephone:field('telephone',32)||null,nif:field('nif',50)||null,adresse:field('adresse',250)||null};
+        const client=await prisma.client.create({data,select:{id:true,nom:true,prenom:true,telephone:true,nif:true,adresse:true}});
+        return json(client,201);
+      }
       if (route === 'clients' && method === 'GET') {
         await requireUser(false,'clients');
         const params=request.nextUrl.searchParams,{page,limit,skip}=pageParams(params),q=(params.get('q')||'').trim();
@@ -148,7 +178,12 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         });
         const sousTotal=items.reduce((sum,i)=>sum+i.prixUnitaire*i.quantite,0);
         if(!Number.isSafeInteger(sousTotal)||sousTotal<0||sousTotal>1e9)fail(400,'VALIDATION_ERROR','Montant de vente invalide.');
-        const response=await createSale(forward(request,{...b,requestKey:'mobile:'+b.requestKey,items,sousTotal,total:sousTotal,tva:0,remise:0,typeFacture:'FV',skipCertification:false}),{requireCash:true,fingerprint,expectedCashId:b.cashId});
+        const discount=b.remiseMontant??0;
+        if(discount && discount>=sousTotal) fail(400,'VALIDATION_ERROR','La remise doit être inférieure au sous-total.');
+        const stamp=mobileStampItem(sousTotal-discount);
+        if(b.timbre && b.timbre.price!==stamp?.price)
+          fail(409,'CATALOG_CHANGED','Timbre différent du calcul serveur. Vérifiez le panier.');
+        const response=await createSale(forward(request,{...b,requestKey:'mobile:'+b.requestKey,items,sousTotal,total:sousTotal-discount+(stamp?.price??0),tva:0,remise:0,remiseType:discount?'AMOUNT':'PERCENT',typeFacture:'FV',skipCertification:false}),{requireCash:true,fingerprint,expectedCashId:b.cashId});
         const created=await unwrap(response);
         const sale=await ownedSale(created.id,user.id);
         return json({vente:saleDto(sale),replayed:false},sale.factureESECeF?.statut==='certifiee'?201:202);
@@ -206,24 +241,47 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
           const byStatus = await tx.vente.groupBy({by:['statut'],where,_count:{_all:true}});
           const completed = await tx.vente.groupBy({by:['typeFacture','operateurId','vendeur'],where:{...where,statut:'terminee',factureESECeF:{statut:'certifiee'}},_sum:{total:true},_count:{_all:true}});
           const payments = await tx.encaissement.groupBy({by:['mode'],where:{vente:{operateurId},date},_sum:{montant:true},_count:{_all:true}});
-          const agents=new Map<string,{id:string|null;nom:string;nombre:number;net:number}>();
-          let montantVentes=0,montantAvoirs=0,nombre=0;
+          const blank = (id:string|null,nom:string) => ({
+            id,nom,nombre:0,net:0,ventes:0,avoirs:0,brut:0,montantAvoirs:0,enAttente:0,annulees:0
+          });
+          const agents=new Map<string,ReturnType<typeof blank>>();
+          const agentFor=(id:string|null,name:string)=>{
+            const key=id??'historique:'+name;
+            const agent=agents.get(key)??blank(id,name);
+            agents.set(key,agent);
+            return agent;
+          };
+          if(manager) {
+            const roster=await tx.utilisateur.findMany({where:{actif:true},select:{id:true,prenom:true,nom:true}});
+            for(const member of roster) agentFor(member.id,(member.prenom+' '+member.nom).trim());
+            const unresolved=await tx.vente.groupBy({
+              by:['operateurId','vendeur','statut'],where:{date,statut:{in:['en_cours','annulee']}},_count:{_all:true}
+            });
+            for(const row of unresolved) {
+              const agent=agentFor(row.operateurId,row.vendeur);
+              if(row.statut==='en_cours')agent.enAttente+=row._count._all;
+              else agent.annulees+=row._count._all;
+            }
+          }
+          let montantVentes=0,montantAvoirs=0,nombre=0,ventes=0,avoirs=0;
           for(const group of completed) {
-            const amount=Math.abs(group._sum.total??0);
-            if(['FA','EA'].includes(group.typeFacture))montantAvoirs+=amount;else montantVentes+=amount;
-            nombre+=group._count._all;
+            const amount=Math.abs(group._sum.total??0),count=group._count._all;
+            const credit=['FA','EA'].includes(group.typeFacture);
+            if(credit){montantAvoirs+=amount;avoirs+=count;}
+            else{montantVentes+=amount;ventes+=count;}
+            nombre+=count;
             if(manager) {
-              const key=group.operateurId??'historique:'+group.vendeur;
-              const agent=agents.get(key)??{id:group.operateurId,nom:group.vendeur,nombre:0,net:0};
-              agent.nombre+=group._count._all;
-              agent.net+=['FA','EA'].includes(group.typeFacture)?-amount:amount;
-              agents.set(key,agent);
+              const agent=agentFor(group.operateurId,group.vendeur);
+              agent.nombre+=count;
+              if(credit){agent.avoirs+=count;agent.montantAvoirs+=amount;}
+              else{agent.ventes+=count;agent.brut+=amount;}
+              agent.net=agent.brut-agent.montantAvoirs;
             }
           }
           return {operateurId:operateurId??null,periode:{from:date.gte??null,to:date.lt??null},
             ...(manager?{parAgent:Array.from(agents.values()).sort((a,b)=>b.net-a.net)}:{}),
             ventesParStatut:byStatus.map(g=>({statut:g.statut,nombre:g._count._all})),
-            ventesCertifiees:{nombre,total:montantVentes-montantAvoirs,montantVentes,montantAvoirs},
+            ventesCertifiees:{nombre,ventes,avoirs,total:montantVentes-montantAvoirs,montantVentes,montantAvoirs},
             encaissementsParMode:payments.map(g=>({mode:g.mode,montant:g._sum.montant??0,nombre:g._count._all}))};
         },{isolationLevel:'RepeatableRead'});
         return json(situation);

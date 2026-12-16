@@ -25,14 +25,19 @@ export function canonical(value: unknown): string {
   if (value && typeof value === 'object') return '{' + Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([k,v]) => JSON.stringify(k) + ':' + canonical(v)).join(',') + '}';
   return JSON.stringify(value);
 }
-type SaleInput = { cashId?:string; fiscalRevision?:string; requestKey: string; clientId?: string; items: { revision?:string; medicamentId: string; conditionnementId?: string; quantite: number }[]; methodePaiement: string };
+type SaleInput = { timbre?:{code:string;taxGroup:string;quantity:number;price:number}; remiseMontant?:number; cashId?:string; fiscalRevision?:string; requestKey: string; clientId?: string; items: { revision?:string; medicamentId: string; conditionnementId?: string; quantite: number }[]; methodePaiement: string };
 export function saleInput(body: any): SaleInput {
   if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'VALIDATION_ERROR', 'Objet JSON requis.');
   const offline = body.cashId !== undefined || body.fiscalRevision !== undefined;
   const validRevision = (s:unknown) => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
   if (offline && (typeof body.cashId !== 'string' || !body.cashId.trim() || body.cashId.length>200 || !validRevision(body.fiscalRevision)))
     fail(400,'VALIDATION_ERROR','Session de caisse ou révision fiscale invalide.');
-  const allowed = ['cashId','fiscalRevision','requestKey', 'clientId', 'items', 'methodePaiement'];
+  if(body.remiseMontant!==undefined && (!Number.isSafeInteger(body.remiseMontant)||body.remiseMontant<=0))
+    fail(400,'VALIDATION_ERROR','Remise en francs entiers positifs requise.');
+  const stamp=body.timbre;
+  if(stamp!==undefined && (!stamp || stamp.code!=='TIMBRE'||stamp.taxGroup!=='L'||stamp.quantity!==1||!Number.isSafeInteger(stamp.price)||Object.keys(stamp).length!==4))
+    fail(400,'VALIDATION_ERROR','Ligne de timbre invalide.');
+  const allowed = ['timbre','remiseMontant','cashId','fiscalRevision','requestKey', 'clientId', 'items', 'methodePaiement'];
   if (Object.keys(body).some(k => !allowed.includes(k))) fail(400, 'VALIDATION_ERROR', 'Champs de vente inconnus. Les prix, totaux et opérateurs sont déterminés par le serveur.');
   if (typeof body.requestKey !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(body.requestKey)) fail(400, 'VALIDATION_ERROR', 'requestKey requis (16 à 100 caractères alphanumériques, _ ou -).');
   if (body.clientId !== undefined && (typeof body.clientId !== 'string' || !body.clientId || body.clientId.length > 200)) fail(400, 'VALIDATION_ERROR', 'clientId invalide.');
@@ -45,5 +50,5 @@ export function saleInput(body: any): SaleInput {
       !Number.isSafeInteger(item.quantite) || item.quantite < 1 || item.quantite > 1000000) fail(400, 'VALIDATION_ERROR', 'Ligne de vente invalide.');
     return { ...(offline?{revision:item.revision}:{}), medicamentId: item.medicamentId as string, ...(item.conditionnementId ? { conditionnementId: item.conditionnementId as string } : {}), quantite: item.quantite as number };
   });
-  return { ...(offline?{cashId:body.cashId,fiscalRevision:body.fiscalRevision}:{}), requestKey: body.requestKey as string, ...(body.clientId ? { clientId: body.clientId as string } : {}), items, methodePaiement: body.methodePaiement as string };
+  return { ...(stamp?{timbre:stamp}:{}), ...(body.remiseMontant?{remiseMontant:body.remiseMontant}:{}), ...(offline?{cashId:body.cashId,fiscalRevision:body.fiscalRevision}:{}), requestKey: body.requestKey as string, ...(body.clientId ? { clientId: body.clientId as string } : {}), items, methodePaiement: body.methodePaiement as string };
 }

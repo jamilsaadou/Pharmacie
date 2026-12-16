@@ -29,3 +29,13 @@ test('fiscal print preserves fractional quantities and HT unit prices',async()=>
 const scope=load('src/lib/invoice-scope.ts');
 test('new certifications restricted to FV FA and A B C D plus stamp; specific taxes rejected',()=>{for(const type of ['FV','FA'])scope.assertSupportedInvoice(type,[{taxGroup:'A'},{taxGroup:'B'},{taxGroup:'C'},{taxGroup:'D'},{taxGroup:'L',code:'TIMBRE',quantity:1}]);for(const type of ['FT','EV','EA','ET'])assert.throws(()=>scope.assertSupportedInvoice(type,[]));for(const taxGroup of ['E','F','G','L'])assert.throws(()=>scope.assertSupportedInvoice('FV',[{taxGroup}]));assert.throws(()=>scope.assertSupportedInvoice('FV',[{taxGroup:'B',taxSpecificAmount:100}]));});
 test('printing rejects inconsistent VAT, HT or line totals and identifies the price mode',async()=>{await assert.rejects(()=>print.buildCertifiedInvoiceHtml({...invoice,totalTVA:119749}));await assert.rejects(()=>print.buildCertifiedInvoiceHtml({...invoice,items:[{...invoice.items[0],montant:749999}]}));const html=await print.buildCertifiedInvoiceHtml(invoice);assert.ok(html.includes('Montant (TTC)'));assert.ok(html.includes('TOTAL HORS TAXE'));});
+test('cashier is escaped in the footer after security elements on originals and copies',async()=>{
+ for(const paperWidthMm of [58,80,undefined]){
+  for(const isCopie of [true,false]){
+   const html=await print.buildCertifiedInvoiceHtml({...invoice,paperWidthMm,isCopie,caissier:'Aïcha <Test>'});
+   assert.ok(html.includes('Caissier : Aïcha &lt;Test&gt;</strong></footer>'));
+   assert.ok(html.indexOf('class="cashier"')>html.indexOf('class="security"'));
+  }
+ }
+ assert.ok(!(await print.buildCertifiedInvoiceHtml(invoice)).includes('class="cashier"'));
+});

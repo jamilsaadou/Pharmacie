@@ -85,7 +85,7 @@ Les listes utilisent `page` (défaut 1) et `limit` (défaut 30, maximum 100), et
 
 Les quantités sont exprimées dans l’unité de base. Une boîte de facteur 10 consomme dix unités. `disponible` exclut les réservations, les lots périmés, bloqués et non qualifiés ; c’est la quantité vendable. La péremption suit la journée métier du Niger (UTC+1). Le serveur recontrôle disponibilité et prix dans la transaction de vente ; une lecture du stock n’est pas une réservation.
 
-`GET /clients?q=nom` recherche nom, prénom ou téléphone. Chaque entrée contient `id`, `nom`, `prenom`, `nif`, `telephone`, `adresse`. Le client est facultatif pour une vente au comptant. La création de clients se fait dans le web pour cette version.
+`GET /clients?q=nom` recherche nom, prénom ou téléphone. Chaque entrée contient `id`, `nom`, `prenom`, `nif`, `telephone`, `adresse`. Le client est facultatif pour une vente au comptant. La création en ligne utilise `POST /clients` avec nom et prénom obligatoires, téléphone, NIF et adresse facultatifs. L’administrateur peut créer un vendeur ou pharmacien via `POST /gestion/equipe`.
 
 ## Vente et reprise après coupure réseau
 
@@ -107,7 +107,7 @@ Content-Type: application/json
 }
 ```
 
-Omettre `clientId` pour un client de passage. Les moyens de paiement sont `especes`, `carte`, `cheque`, `virement`. Il faut 1 à 100 lignes, avec une quantité entière positive. Les prix viennent du catalogue serveur. Les champs prix, taxe, total, remise, vendeur, opérateur, caisse et type de facture ne sont pas acceptés dans le corps mobile. Cette version crée des ventes `FV` sans remise ; les avoirs, exports, ISB, prestations et remises restent dans le web.
+Omettre `clientId` pour un client de passage. Les moyens de paiement sont `especes`, `carte`, `cheque`, `virement`. Il faut 1 à 100 lignes, avec une quantité entière positive. Les prix viennent du catalogue serveur. Les champs prix, taxe, total, remise, vendeur, opérateur, caisse et type de facture ne sont pas acceptés dans le corps mobile. Lorsque `fiscal.discounts` est vrai, `remiseMontant` accepte une remise globale en francs entiers positive et inférieure au sous-total. Le téléphone convertit les pourcentages en francs arrondis. Le timbre mobile du groupe L vaut 200 F au-delà de 5 000 F après remise sur le montant catalogue, quel que soit le mode de paiement. Le seuil inclusif transmis par synchronisation vaut 5 001 F. Les avoirs, exports, ISB et prestations restent dans le web.
 
 Le serveur attribue l’opérateur connecté, sa caisse ouverte, le numéro de facture et les lots FEFO. La vérification d’une caisse ouverte se fait sous le même verrou que sa clôture. La vente est enregistrée avec réservation du stock avant la tentative de certification.
 
@@ -267,3 +267,13 @@ Les nouvelles ventes restent sur POST /ventes, y compris pour l’administrateur
 La file du téléphone n’est pas une réservation. Les paniers sans réponse restent sous leur clé initiale. Les refus métier nécessitent une vérification manuelle. Les ventes acceptées mais en attente de certification passent dans l’historique serveur. Un appareil sans réseau ne peut pas constater une suspension immédiatement. Les données locales sont bornées par l’expiration de la session. Le téléphone n’embarque aucun secret e-MCF.
 
 L’application transforme les documents FV certifiés en tickets PDF, contrôle les sommes des lignes et des groupes fiscaux puis imprime le rendu via Bluetooth classique ESC/POS. Les fichiers CSV de panier sont lus localement. Aucun téléversement libre de fichiers vers le serveur n’est effectué.
+
+## Supervision mobile v1.2
+
+Dans Utilisateurs sur le web, un administrateur peut cocher **Supervision mobile des ventes (lecture seule)** dans les accès supplémentaires. Le droit `supervision-mobile` ajoute uniquement la lecture de `GET /gestion/situation` aux droits existants. Le superviseur conserve ses propres documents et sa propre caisse. La consultation de factures d’autres utilisateurs, la suspension des comptes et la relance de leurs ventes restent réservées aux administrateurs.
+
+Chaque entrée de `parAgent` indique les ventes certifiées en nombre et montant brut, les avoirs certifiés en nombre et montant, le montant net, les opérations en attente et annulées. Les agents actifs sans opération figurent avec des compteurs à zéro. Le panier moyen utilise le brut divisé par le nombre de ventes hors avoirs. Les bornes de date utilisent le début inclus et la fin exclue. Une plage de jours sélectionnée inclut les deux jours à l’heure de Niamey. Aucune migration supplémentaire par rapport à v1.1.
+
+## API 1.3.0 — timbre mobile et cas SFE 26
+
+Après déploiement, synchroniser le catalogue Android 1.0.6. Vérifier la réponse `/sync` et son champ `fiscal.stamp` avec le code TIMBRE, le groupe L, la quantité 1, le montant 200 et le seuil inclusif 5001. Au-delà de 5000 F après remise, le téléphone transmet `"timbre":{"code":"TIMBRE","taxGroup":"L","quantity":1,"price":200}` à côté des produits. Le serveur recalcule ce montant même pour les clients antérieurs, sans déstocker un médicament fictif. Un désaccord entraîne un rejet avant enregistrement. Le montant du groupe L et le total sont vérifiés avant confirmation e-MCF.

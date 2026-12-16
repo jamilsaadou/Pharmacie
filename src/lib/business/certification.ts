@@ -7,10 +7,10 @@ import { ESECeFService } from '@/lib/esecef.service';
 import { TokenCrypto } from '@/lib/token-crypto';
 import { InvoiceRequestDataDto, ItemDto, PaymentDto, InvoiceType, ApiInvoiceType, TaxGroup, ISBGroup } from '@/types/esecef';
 import { validateInvoiceData, requiresOriginalReference } from '@/utils/invoiceTypeUtils';
-import { computeStampDuty } from '@/utils/stampDuty';
+import { computeStampDuty, mobileStampItem, matchesStampTotals } from '@/utils/stampDuty';
 import { getStampDutyConfig } from '@/lib/stampDutyConfig';
 import { normalizeInvoiceReference } from '@/utils/esecefReference';
-import { prorateAmount, resolveDiscount } from '@/lib/discount';
+import { prorateAmount, resolveDiscount, mobileShares, splitDiscountedLine } from '@/lib/discount';
 
 export type CertificationResponse = {
   success: boolean;
@@ -243,7 +243,9 @@ export async function certifyVente(
         ? (vente as any).remiseMontant
         : undefined,
   });
-  const globalDiscountShares = prorateAmount(
+  const mobile = !!vente.operateurId && vente.cle?.startsWith(vente.operateurId + ':mobile:');
+  const mobileDiscount=mobile && globalDiscount.discountAmount>0 && !isFactureAvoir && !isPrestation;
+  const globalDiscountShares = mobileDiscount ? mobileShares(itemDetails,globalDiscount.discountAmount) : prorateAmount(
     itemDetails.map((item) => item.lineSubtotal),
     globalDiscount.discountAmount
   );
@@ -281,7 +283,7 @@ export async function certifyVente(
   // Préparer les items pour l'API e-SECeF
   // Pour les FA/EA : les quantités et prix restent POSITIFS
   // C'est le champ type='FA' qui indique à l'API qu'il s'agit d'un avoir
-  const items: ItemDto[] = normalizedItems.map((item) => ({
+  const priced: ItemDto[] = normalizedItems.map((item) => ({
     code: item.code,
     name: item.name,
     price: isPrestation
@@ -300,24 +302,25 @@ export async function certifyVente(
     }),
   }));
 
+  const items: ItemDto[] = mobileDiscount
+    ? priced.flatMap((item,index)=>splitDiscountedLine(item,normalizedItems[index].finalLineAmount))
+    : priced;
   // Calculer et ajouter le timbre si applicable
   const baseTotal = normalizedItems.reduce(
     (sum, item) => sum + item.finalLineAmount,
     0
   );
-  const { threshold: timbreSeuil, amount: timbreMontant } = await getStampDutyConfig();
   if (creditOrigin) items.forEach((item, index) => { const original = creditOrigin.lines[index].item; item.code = original.code; if (original.originalPrice !== undefined) item.originalPrice = original.originalPrice; if (original.priceModification) item.priceModification = original.priceModification; });
 
-  const timbreAmount = isPrestation || isFactureAvoir ? 0 : computeStampDuty(baseTotal, timbreSeuil, timbreMontant);
-  const hasStampItem = items.some((item) => item.code === 'TIMBRE');
-  if (timbreAmount > 0 && !hasStampItem) {
-    items.push({
-      code: 'TIMBRE',
-      name: 'Timbre',
-      price: ESECeFService.toApiAmount(timbreAmount),
-      quantity: 1,
-      taxGroup: 'L',
-    });
+  const chargeable = !isPrestation && !isFactureAvoir;
+  const mobileLine = mobile && chargeable ? mobileStampItem(baseTotal) : null;
+  let timbreAmount = mobileLine?.price ?? 0;
+  if (!mobile && chargeable) {
+    const {threshold,amount}=await getStampDutyConfig();
+    timbreAmount=computeStampDuty(baseTotal,threshold,amount);
+  }
+  if (timbreAmount>0 && !items.some(i=>i.code==='TIMBRE' && i.taxGroup==='L')) {
+    items.push(mobileLine ?? {code:'TIMBRE',name:'Timbre',price:ESECeFService.toApiAmount(timbreAmount),quantity:1,taxGroup:'L'});
   }
 
   // Préparer le client
@@ -432,10 +435,11 @@ export async function certifyVente(
     await prisma.factureESECeF.update({ where: { id: factureRecord.id }, data: { statut: 'erreur', errorDescription: 'Connexion ou identité du compteur non vérifiée' } });
     return { success: false, message: 'Vérifiez la connexion et l’identité du compteur dans les paramètres.' };
   }
-  const result = await esecefService.certifyInvoice(invoiceRequest, response => Number.isSafeInteger(response.total) && response.total === payment[0].amount, async response => {
+  const result = await esecefService.certifyInvoice(invoiceRequest, response => Number.isSafeInteger(response.total) && response.total === payment[0].amount
+    && (!mobileLine || matchesStampTotals(response,mobileLine.price)), async response => {
     officialTotals = response;
     await prisma.factureESECeF.update({ where: { id: factureRecord!.id }, data: { uid: response.uid, statut: 'confirmation_en_cours', requestData: JSON.stringify({ ...invoiceRequest, _creditOrigin: creditOrigin, _issuer: issuer, _totals: response }) } });
-    if (invoiceRequest.items.some(item => (response as any)['ha' + item.taxGroup.toLowerCase()] === undefined)) {
+    if ((mobileLine && (response as any).val === undefined) || invoiceRequest.items.some(item => (response as any)['ha' + item.taxGroup.toLowerCase()] === undefined)) {
       const details = await esecefService.getPendingInvoiceDetails(response.uid!);
       if (details.errorCode || !details.totals) throw new Error('Les totaux fiscaux détaillés ne sont pas disponibles.');
       Object.assign(response, details.totals); officialTotals = response;
@@ -455,7 +459,7 @@ export async function certifyVente(
         })),
         {
           sousTotal: timbreAmount,
-          groupeTaxation: 'A',
+          groupeTaxation: 'L',
         } as any,
       ]
     : normalizedItems.map((item) => ({

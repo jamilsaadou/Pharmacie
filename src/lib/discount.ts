@@ -105,3 +105,27 @@ export const prorateAmount = (
 
   return shares;
 };
+
+// Round cumulative shares in tax-group order. The last line in each group
+// settles the group's exact integer balance, independent of database order.
+export function mobileShares(lines:{taxGroup:string;lineSubtotal:number}[],amount:number) {
+  const total=lines.reduce((sum,l)=>sum+l.lineSubtotal,0);
+  const shares=lines.map(()=>0);
+  let cumulative=0, assigned=0;
+  for (const {line,index} of lines.map((line,index)=>({line,index})).sort((a,b)=>a.line.taxGroup<b.line.taxGroup?-1:a.line.taxGroup>b.line.taxGroup?1:0)) {
+    cumulative+=line.lineSubtotal;
+    const target=Math.round(cumulative/total*amount);
+    shares[index]=target-assigned;
+    assigned=target;
+  }
+  return shares;
+}
+
+// A single integer unit price cannot always represent the discounted line.
+export function splitDiscountedLine<T extends {quantity:number;price:number;originalPrice?:number;priceModification?:string}>(item:T,net:number) {
+  const low=Math.floor(net/item.quantity), remainder=net%item.quantity;
+  const {originalPrice,priceModification,...base}=item;
+  const row=(price:number,quantity:number)=>({...base,price,quantity,
+    ...(originalPrice!==undefined && originalPrice>price?{originalPrice,priceModification:'Remise '+((originalPrice-price)*quantity)+' FCFA'}:{})});
+  return [row(low,item.quantity-remainder),...(remainder?[row(low+1,remainder)]:[])];
+}

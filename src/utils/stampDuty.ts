@@ -15,3 +15,18 @@ export function computeStampDuty(baseTotal: number, threshold: number, amount: n
   if (!Number.isFinite(amount) || amount <= 0) return 0;
   return baseTotal >= threshold ? amount : 0;
 }
+
+// Prices are integer FCFA. The threshold for computeStampDuty is inclusive.
+export const mobileStamp = { threshold: 5001, amount: 200, code:'TIMBRE', taxGroup:'L', quantity:1 } as const;
+
+export function mobileStampItem(net: number) {
+  const {threshold,amount,code,taxGroup,quantity}=mobileStamp;
+  const price=computeStampDuty(net,threshold,amount);
+  return price ? {code,taxGroup,quantity,price,name:'Timbre'} : null;
+}
+
+export function matchesStampTotals(totals: {hal?:number;val?:number;tal?:number;tl?:number}, price:number) {
+  return totals.hal===price && totals.val===0
+    && (totals.tal===undefined || totals.tal===price)
+    && (totals.tl===undefined || totals.tl===0);
+}
