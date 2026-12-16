@@ -125,7 +125,7 @@ export function assertCertifiedAmounts(data: CertifiedInvoiceData) {
     if(sum!==expected || lines.some(i=>!Number.isFinite(i.quantite)||!Number.isFinite(i.prixUnitaire)||Math.abs(Math.round(Math.abs(i.prixUnitaire*i.quantite))-Math.abs(i.montant))>0)) throw new Error('Impression bloquée : les montants des lignes ne correspondent pas au récapitulatif fiscal DGI.');
   }
 }
-export async function buildCertifiedInvoiceHtml(data: CertifiedInvoiceData): Promise<string> {
+export async function buildCertifiedInvoiceHtml(data: CertifiedInvoiceData, embedded = false): Promise<string> {
   assertCertifiedAmounts(data);
   const security=data.securityElements;
   if(!security?.codeSECeFDGI||!security.qrCodeData||!security.nim||!security.compteurs||!security.dateHeure) throw new Error('Impossible d’imprimer : les éléments de sécurité e‑MCF sont incomplets.');
@@ -211,20 +211,6 @@ export async function buildCertifiedInvoiceHtml(data: CertifiedInvoiceData): Pro
   SECeF NIM : ${e(security.nim)}<div class="end"><span>SECeF Compteurs : ${e(security.compteurs)}</span><span>SECeF Heure : ${e(time)}</span></div></div></section>
   ${notes.filter((v,i)=>i!==0||v!==reason).map(note=>detail('',note)).join('')}
   <footer>Montants en FCFA${data.caissier?.trim()?`<strong class="cashier">Caissier : ${e(data.caissier.trim())}</strong>`:''}</footer></article>
-  <div class="actions"><button onclick="window.print()">Imprimer / Enregistrer en PDF</button><button onclick="window.close()">Fermer</button></div></body></html>`;
-}
-export async function printCertifiedInvoice(data: CertifiedInvoiceData) {
-  const printWindow=window.open('','_blank');
-  if(!printWindow) { alert('Autorisez l’ouverture de la fenêtre d’impression pour consulter votre facture.'); return; }
-  try { const html=await buildCertifiedInvoiceHtml(data); printWindow.document.open();printWindow.document.write(html);printWindow.document.close(); } catch(error) { printWindow.close(); alert(error instanceof Error?error.message:'Impression impossible.'); }
+  ${embedded ? '' : '<div class="actions"><button onclick="window.print()">Imprimer / Enregistrer en PDF</button><button onclick="window.close()">Fermer</button></div>'}</body></html>`;
 }
 export type { CertifiedInvoiceData, CertifiedInvoiceItem, CertifiedInvoiceClient, CertifiedInvoicePayment, ESECeFSecurityElements };
-export async function printStoredCertifiedInvoice(id: string, copie = false, byFactureId = false) {
-  const printWindow = window.open('', '_blank'); if (!printWindow) { alert('Autorisez l’ouverture de la fenêtre d’impression.'); return; }
-  try {
-    const response = await fetch(`/api/invoice/document?${byFactureId ? 'factureId' : 'venteId'}=${encodeURIComponent(id)}&copie=${copie ? '1' : '0'}`);
-    const data = await response.json(); if (!response.ok) throw new Error(data.error);
-    if (data.paiements) data.paiements = data.paiements.map((p: any) => ({ type: p.type || p.name, montant: p.montant ?? p.amount }));
-    const html = await buildCertifiedInvoiceHtml(data); printWindow.document.open(); printWindow.document.write(html); printWindow.document.close();
-  } catch (error) { printWindow.close(); alert(error instanceof Error ? error.message : 'Impression impossible.'); }
-}

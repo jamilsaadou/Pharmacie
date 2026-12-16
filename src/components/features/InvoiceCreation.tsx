@@ -1,3 +1,4 @@
+import { useInvoicePreview } from './InvoicePreview';
 import {expandSaleUnits} from '@/lib/catalogue/units';
 
 import { fetchWithRefresh as fetch } from '@/lib/data-refresh';
@@ -20,8 +21,8 @@ import { ESECeFService } from '@/lib/esecef.service';
 import { Search, ShoppingCart, Plus, Minus, Package, X, FileText, AlertCircle, CheckCircle, Clock, XCircle, Printer, Eye } from 'lucide-react';
 import { getInvoiceTypeMetadata, requiresOriginalReference } from '@/utils/invoiceTypeUtils';
 import { normalizeInvoiceReference } from '@/utils/esecefReference';
-import { computeStampDuty, DEFAULT_STAMP_AMOUNT, DEFAULT_STAMP_THRESHOLD, parseStampNumber } from '@/utils/stampDuty';
-import { DiscountType, normalizeDiscountType, prorateAmount, resolveDiscount } from '@/lib/discount';
+import { DEFAULT_STAMP_AMOUNT, DEFAULT_STAMP_THRESHOLD, parseStampNumber } from '@/utils/stampDuty';
+import { DiscountType, normalizeDiscountType, resolveDiscount } from '@/lib/discount';
 
 interface CartItem {
   medicament: Medicament;
@@ -209,8 +210,9 @@ export const InvoiceCreation = ({
     setIsbCustomRate(0);
   };
 
+  const { showInvoice, preview } = useInvoicePreview();
   const handleCheckout = async () => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || certificationStatus === 'processing' || preview) return;
 
     // Validation pour les factures d'avoir
     const normalizedReference = normalizeInvoiceReference(referenceFacture);
@@ -313,240 +315,16 @@ export const InvoiceCreation = ({
         throw new Error(errorMessage);
       }
 
-      const { securityElements, totauxParGroupe } = await certifyResponse.json();
-
-        pendingVente.current = null; saleRequestKey.current="";
-        setCertificationStatus('success');
-        setCertificationMessage(`Facture certifiée avec succès!`);
-        setCertificationCode(securityElements.codeSECeFDGI);
-
-      const newSale = {
-        ...vente,
-        client: selectedClient,
-        remiseType: globalDiscountType,
-        remiseValeur: globalDiscount,
-        remiseMontant: cartTotals.globalDiscountAmount,
-        items: cart.map(item => ({
-          ...(() => {
-            const discount = getCartItemDiscount(item);
-            return {
-              remise: discount.discountPercent,
-              remiseType: discount.discountType,
-              remiseValeur: discount.discountValue,
-              remiseMontant: discount.discountAmount,
-              sousTotal: discount.netAmount,
-            };
-          })(),
-          id: Math.random().toString(36).substring(2, 9),
-          medicamentId: item.medicament.id,
-          medicament: item.medicament,
-          quantite: item.quantite,
-          prixUnitaire: item.medicament.prix,
-        })),
-        statut: 'terminee' as const,
-        securityElements,
-        totauxParGroupe
-      };
-      await refreshData();
-
-      // Imprimer la facture
-      setTimeout(() => {
-        handlePrintFacture(newSale);
-        clearCart();
-        setIsCheckoutOpen(false);
-      }, 2000);
-
+      pendingVente.current = null;
+      saleRequestKey.current = '';
+      clearCart();
+      setIsCheckoutOpen(false);
+      showInvoice({ id: vente.id });
+      void refreshData().catch(error => console.error('Actualisation des ventes impossible', error));
     } catch (error) {
       console.error('Erreur lors de la création de la facture:', error);
       setCertificationStatus('error');
       setCertificationMessage(error instanceof Error ? error.message : 'Erreur lors de la certification');
-    }
-  };
-
-  const handlePrintFacture = async (vente: any) => {
-    try {
-      const configResponse = await fetch('/api/esecef/config');
-      if (!configResponse.ok) {
-        alert('Configuration e-SECeF manquante.');
-        return;
-      }
-      
-      const config = await configResponse.json();
-      const { printStoredCertifiedInvoice } = await import('@/utils/printCertifiedInvoice');
-      const printReference = normalizeInvoiceReference(referenceFacture);
-      const threshold = parseStampNumber(timbreSeuil, DEFAULT_STAMP_THRESHOLD);
-      const baseTotalBeforeGlobal = vente.items.reduce(
-        (sum: number, item: any) =>
-          sum + (typeof item.sousTotal === 'number' ? item.sousTotal : 0),
-        0
-      );
-      const globalDiscountResolved = resolveDiscount({
-        baseAmount: baseTotalBeforeGlobal,
-        type: (vente as any).remiseType,
-        percent: typeof vente.remise === 'number' ? vente.remise : undefined,
-        value:
-          typeof (vente as any).remiseValeur === 'number'
-            ? (vente as any).remiseValeur
-            : undefined,
-        amount:
-          typeof (vente as any).remiseMontant === 'number'
-            ? (vente as any).remiseMontant
-            : undefined,
-      });
-      const globalDiscountShares = prorateAmount(
-        vente.items.map((item: any) =>
-          typeof item.sousTotal === 'number' ? item.sousTotal : 0
-        ),
-        globalDiscountResolved.discountAmount
-      );
-      const baseTotal = Math.max(
-        0,
-        baseTotalBeforeGlobal - globalDiscountResolved.discountAmount
-      );
-      const stampAmount = computeStampDuty(
-        baseTotal,
-        threshold,
-        parseStampNumber(timbreMontant, DEFAULT_STAMP_AMOUNT)
-      );
-      const expectedTotal = baseTotal + stampAmount;
-      const totalTTC = Math.abs(vente.total - expectedTotal) < 0.01 ? vente.total : expectedTotal;
-      
-      const now = new Date();
-      const isFactureAvoir = invoiceType === 'FA' || invoiceType === 'EA';
-      const multiplier = isFactureAvoir ? -1 : 1;
-      const rawTotauxParGroupe = vente.totauxParGroupe || {
-        'B': {
-          totalHT: vente.sousTotal / 1.19,
-          totalTVA: vente.tva,
-          tauxTVA: 19
-        }
-      };
-      const totauxAreNegative = Object.values(rawTotauxParGroupe).some((t: any) => t.totalHT < 0 || t.totalTVA < 0);
-      const totauxParGroupe = isFactureAvoir && !totauxAreNegative
-        ? Object.fromEntries(
-            Object.entries(rawTotauxParGroupe).map(([groupe, totaux]: any) => [
-              groupe,
-              {
-                ...totaux,
-                totalHT: typeof totaux.totalHT === 'number' ? totaux.totalHT * multiplier : totaux.totalHT,
-                totalTVA: typeof totaux.totalTVA === 'number' ? totaux.totalTVA * multiplier : totaux.totalTVA,
-              },
-            ])
-          )
-        : rawTotauxParGroupe;
-
-      const factureData = {
-        pharmacieName: config.nomEtablissement || config.raisonSociale,
-        raisonSociale: config.raisonSociale,
-        boitePostale: config.boitePostale,
-        nif: config.nif,
-        rccm: config.rccm,
-        adresse: config.adresse,
-        telephone: config.telephone,
-        email: config.email,
-        
-        typeFacture: invoiceType,
-        numeroFacture: vente.numeroFacture,
-        isCopie: false,
-        isAnnulee: false,
-        
-        dateEtablissement: now.toLocaleDateString('fr-FR'),
-        heureEtablissement: now.toLocaleTimeString('fr-FR'),
-        
-        operateur: vente.vendeur || 'Vendeur',
-        isf: config.isf,
-        
-        client: vente.client ? {
-          nif: vente.client.nif || undefined,
-          nom: `${vente.client.nom} ${vente.client.prenom}`,
-          adresse: vente.client.adresse,
-          contact: vente.client.telephone || vente.client.email
-        } : undefined,
-        
-        items: [
-          ...vente.items.map((item: any, index: number) => {
-            const quantite =
-              typeof item.quantite === 'number' ? item.quantite : 0;
-            const prixUnitaire =
-              typeof item.prixUnitaire === 'number' ? item.prixUnitaire : 0;
-            const itemBaseAmount = prixUnitaire * quantite;
-            const itemDiscount = resolveDiscount({
-              baseAmount: itemBaseAmount,
-              type: (item as any).remiseType,
-              percent: typeof item.remise === 'number' ? item.remise : undefined,
-              value:
-                typeof (item as any).remiseValeur === 'number'
-                  ? (item as any).remiseValeur
-                  : undefined,
-              amount:
-                typeof (item as any).remiseMontant === 'number'
-                  ? (item as any).remiseMontant
-                  : undefined,
-            });
-            const lineAmountBeforeGlobal =
-              typeof item.sousTotal === 'number' ? item.sousTotal : itemDiscount.netAmount;
-            const globalShare = globalDiscountShares[index] || 0;
-            const lineAmount = Math.max(0, lineAmountBeforeGlobal - globalShare);
-            const hasDiscount = itemDiscount.discountAmount > 0 || globalShare > 0;
-            const totalDiscountAmount = itemDiscount.discountAmount + globalShare;
-            const totalDiscountPercent =
-              itemBaseAmount > 0 ? (totalDiscountAmount / itemBaseAmount) * 100 : 0;
-            const lineUnitPrice = quantite > 0 ? lineAmount / quantite : prixUnitaire;
-
-            return {
-              nom: item.medicament?.nom || 'Article',
-              code: item.medicament?.id,
-              quantite: quantite * multiplier,
-              prixUnitaire: lineUnitPrice,
-              montant: lineAmount * multiplier,
-              groupeTaxation:
-                (item as any).groupeTaxation ||
-                (item.medicament as any)?.groupeTaxation ||
-                'B',
-              prixOriginal: hasDiscount ? prixUnitaire : undefined,
-              descriptionModification: hasDiscount
-                ? itemDiscount.discountType === 'AMOUNT' && globalShare <= 0
-                  ? `Remise ${itemDiscount.discountAmount.toFixed(0)} FCFA`
-                  : `Remise ${formatPercentage(totalDiscountPercent)}%`
-                : undefined,
-            };
-          }),
-          ...(stampAmount > 0 ? [{
-            nom: 'Frais de timbre',
-            code: 'TIMBRE',
-            quantite: 1 * multiplier,
-            prixUnitaire: stampAmount,
-            montant: stampAmount * multiplier,
-            groupeTaxation: 'A',
-          }] : [])
-        ],
-        
-        totauxParGroupe,
-        
-        totalTVA: vente.tva * multiplier,
-        isbTotal: enableIsb && isbEnabled && isbAmount > 0 ? isbAmount * multiplier : undefined,
-        isbTaux: enableIsb && isbEnabled ? isbGroup : undefined,
-        totalTTC: totalTTC * multiplier,
-        
-        paiements: [{
-          type: vente.methodePaiement === 'especes' ? 'ESPECES' :
-                vente.methodePaiement === 'carte' ? 'CARTEBANCAIRE' :
-                vente.methodePaiement === 'cheque' ? 'CHEQUES' :
-                'VIREMENT',
-          montant: totalTTC * multiplier
-        }],
-        
-        securityElements: vente.securityElements,
-        
-        // Ajouter la référence pour les factures d'avoir
-        referenceFacture: needsReference ? printReference : undefined
-      };
-      
-      await printStoredCertifiedInvoice(vente.id);
-      
-    } catch (error) {
-      console.error('Erreur lors de l\'impression:', error);
-      alert('Erreur lors de l\'impression de la facture.');
     }
   };
 
@@ -604,10 +382,11 @@ export const InvoiceCreation = ({
       </div>
       <SaleWorkbench products={medicaments} cart={cart.map(line => ({ product: line.medicament, quantity: line.quantite, amount: getCartItemDiscount(line).netAmount }))} total={cartTotals.total} onAdd={id => { const med = medicaments.find(m => m.id === id); if (med) addToCart(med); }} onQuantity={updateCartItemQuantity} onRemove={removeFromCart} onCheckout={() => setIsCheckoutOpen(true)} busy={certificationStatus === 'processing' || fiscalLoading || !fiscalConfiguration?.catalogueFiscal} allowUnavailable={needsReference} />
 
+      {preview}
       {/* Checkout Modal */}
       <Modal 
         isOpen={isCheckoutOpen} 
-        onClose={() => setIsCheckoutOpen(false)} 
+        onClose={() => { if (certificationStatus !== 'processing') setIsCheckoutOpen(false); }}
         title={`Finaliser ${titleOverride || metadata.label}`}
         size="lg"
       >

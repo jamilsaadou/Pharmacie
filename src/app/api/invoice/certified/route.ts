@@ -110,7 +110,7 @@ export async function GET(request: NextRequest) {
           prenom: f.vente.client.prenom,
           telephone: f.vente.client.telephone,
         } : null,
-        items: f.vente.items.length ? f.vente.items.map((item) => ({
+        items: !fiscalItems.length ? f.vente.items.map((item) => ({
           id: item.id,
           quantite: item.quantite,
           prixUnitaire: item.prixUnitaire,
@@ -129,7 +129,7 @@ export async function GET(request: NextRequest) {
           remise: 0, sousTotal: Math.round(item.price * item.quantity), groupeTaxation: item.taxGroup,
           libelle: item.name, code: item.code, medicament: null,
         })),
-        itemsCount: f.vente.items.length || fiscalItems.length,
+        itemsCount: fiscalItems.length || f.vente.items.length,
       } : null,
     })});
 

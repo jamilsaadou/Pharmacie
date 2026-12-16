@@ -1,3 +1,4 @@
+import { useInvoicePreview } from './InvoicePreview';
 import { useState, useMemo } from 'react';
 import Button from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -356,33 +357,12 @@ export const FacturationManagement = () => {
         setCertificationMessage(errorMessage);
       }
 
-      // Rafraîchir les données (ventes + stocks) sans créer de doublon
-      await refreshData();
-
-      const newSale = {
-        ...vente,
-        client: selectedClient,
-        items: cart.map(item => ({
-          id: Math.random().toString(36).substring(2, 9),
-          medicamentId: item.medicament.id,
-          medicament: item.medicament,
-          quantite: item.quantite,
-          remise: item.remise,
-          prixUnitaire: item.medicament.prix,
-          sousTotal: item.medicament.prix * item.quantite * (1 - item.remise / 100)
-        })),
-        statut: 'terminee' as const,
-        securityElements,
-        totauxParGroupe
-      };
-
       if (securityElements) {
-        setTimeout(() => {
-          handlePrintFacture(newSale);
-          clearCart();
-          setIsCheckoutOpen(false);
-        }, 2000);
+        clearCart();
+        setIsCheckoutOpen(false);
+        showInvoice({ id: vente.id });
       }
+      void refreshData().catch(error => console.error('Actualisation des ventes impossible', error));
     } catch (error: any) {
       console.error('Erreur lors de la creation de la vente:', error);
       setCertificationStatus('error');
@@ -487,25 +467,8 @@ export const FacturationManagement = () => {
         setFaCertificationMessage('Facture d\'avoir certifiee avec succes!');
         setFaCertificationCode(securityElements?.codeSECeFDGI || '');
 
-        // Rafraîchir les données après la FA
-        await refreshData();
-
-        // Print after success
-        setTimeout(() => {
-          const faVente = {
-            ...vente,
-            client: originalInvoice.client,
-            items: selectedItems.map(item => ({
-              ...item,
-              quantite: item.quantiteRemboursement,
-              sousTotal: getRefundLineTotal(item)
-            })),
-            securityElements,
-            totauxParGroupe,
-            factureReference: referenceOriginale
-          };
-          handlePrintFacture(faVente as Vente);
-        }, 2000);
+        showInvoice({ id: vente.id });
+        void refreshData().catch(error => console.error('Actualisation des ventes impossible', error));
       } else {
         let errorMessage = 'Erreur lors de la certification.';
         try {
@@ -532,13 +495,11 @@ export const FacturationManagement = () => {
   };
 
   // Print invoice
-  const handlePrintFacture = async (vente: Vente) => {
-    const { printStoredCertifiedInvoice } = await import('@/utils/printCertifiedInvoice');
-    await printStoredCertifiedInvoice(vente.id);
-  };
+  const { showInvoice, preview } = useInvoicePreview();
 
   return (
     <div className="h-full flex flex-col">
+      {preview}
       {/* Header with Tabs */}
       <div className="bg-white border-b border-gray-200 p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-4">

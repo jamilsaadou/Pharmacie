@@ -1,3 +1,4 @@
+import { useInvoicePreview } from './InvoicePreview';
 import {expandSaleUnits} from '@/lib/catalogue/units';
 
 import { fetchWithRefresh as fetch } from '@/lib/data-refresh';
@@ -15,8 +16,8 @@ import { usePharmacieData } from '@/hooks/usePharmacieData';
 import { useParametres } from '@/hooks/useParametres';
 import type { Vente, Medicament, Client } from '@/types';
 import { Search, ShoppingCart, Plus, Minus, Package, X, FileText, Printer } from 'lucide-react';
-import { computeStampDuty, DEFAULT_STAMP_AMOUNT, DEFAULT_STAMP_THRESHOLD, parseStampNumber } from '@/utils/stampDuty';
-import { DiscountType, normalizeDiscountType, prorateAmount, resolveDiscount } from '@/lib/discount';
+import { DEFAULT_STAMP_AMOUNT, DEFAULT_STAMP_THRESHOLD, parseStampNumber } from '@/utils/stampDuty';
+import { DiscountType, normalizeDiscountType, resolveDiscount } from '@/lib/discount';
 
 interface CartItem {
   medicament: Medicament;
@@ -222,8 +223,9 @@ export const SalesManagement = () => {
     setCertificationCode('');
   };
 
+  const { showInvoice, preview } = useInvoicePreview();
   const handleCheckout = async () => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || certificationStatus === 'processing' || preview) return;
 
     try {
       if (pendingVente.current) throw new Error(`La vente ${pendingVente.current.numeroFacture} est déjà enregistrée. Reprenez sa certification dans Demandes en attente avant de commencer une autre vente.`);
@@ -289,18 +291,7 @@ export const SalesManagement = () => {
         })
       });
 
-      let securityElements, totauxParGroupe;
-
-      if (certifyResponse.ok) {
-        const certifyData = await certifyResponse.json();
-        securityElements = certifyData.securityElements;
-        totauxParGroupe = certifyData.totauxParGroupe;
-
-        pendingVente.current = null; saleRequestKey.current="";
-        setCertificationStatus('success');
-        setCertificationMessage(`Facture certifiée avec succès!`);
-        setCertificationCode(securityElements.codeSECeFDGI);
-      } else {
+      if (!certifyResponse.ok) {
         const error = await certifyResponse.json();
         setCertificationStatus('error');
         // Convertir le message d'erreur en chaîne si c'est un objet
@@ -311,253 +302,16 @@ export const SalesManagement = () => {
         throw new Error(errorMessage);
       }
 
-      const newSale = {
-        ...vente,
-        client: selectedClient,
-        remiseType: globalDiscountType,
-        remiseValeur: globalDiscount,
-        remiseMontant: cartTotals.globalDiscountAmount,
-        items: cart.map(item => ({
-          ...(() => {
-            const discount = getCartItemDiscount(item);
-            return {
-              remise: discount.discountPercent,
-              remiseType: discount.discountType,
-              remiseValeur: discount.discountValue,
-              remiseMontant: discount.discountAmount,
-              sousTotal: discount.netAmount,
-            };
-          })(),
-          id: Math.random().toString(36).substring(2, 9),
-          medicamentId: item.medicament.id,
-          medicament: item.medicament,
-          quantite: item.quantite,
-          prixUnitaire: item.medicament.prix,
-        })),
-        statut: 'terminee' as const,
-        securityElements,
-        totauxParGroupe
-      };
-      await refreshData();
-
-      // Imprimer automatiquement si certification réussie
-      if (securityElements) {
-        setTimeout(() => {
-          handlePrintFacture(newSale);
-          clearCart();
-          setIsCheckoutOpen(false);
-        }, 2000);
-      }
+      pendingVente.current = null;
+      saleRequestKey.current = '';
+      clearCart();
+      setIsCheckoutOpen(false);
+      showInvoice({ id: vente.id });
+      void refreshData().catch(error => console.error('Actualisation des ventes impossible', error));
     } catch (error) {
       console.error('Erreur lors de la création de la vente:', error);
       setCertificationStatus('error');
       setCertificationMessage(error instanceof Error ? error.message : 'Erreur lors de l\'enregistrement');
-    }
-  };
-
-  // Imprimer la facture certifiée e-SECeF
-  const handlePrintFacture = async (vente: Vente) => {
-    try {
-      const configResponse = await fetch('/api/esecef/config');
-      if (!configResponse.ok) {
-        alert('Configuration e-SECeF manquante.');
-        return;
-      }
-      
-      const config = await configResponse.json();
-      
-      let securityElements, totauxParGroupe;
-      const threshold = parseStampNumber(timbreSeuil, DEFAULT_STAMP_THRESHOLD);
-      const baseTotalBeforeGlobal = vente.items.reduce(
-        (sum, item: any) => sum + (typeof item.sousTotal === 'number' ? item.sousTotal : 0),
-        0
-      );
-      const globalDiscountResolved = resolveDiscount({
-        baseAmount: baseTotalBeforeGlobal,
-        type: (vente as any).remiseType,
-        percent: typeof vente.remise === 'number' ? vente.remise : undefined,
-        value:
-          typeof (vente as any).remiseValeur === 'number'
-            ? (vente as any).remiseValeur
-            : undefined,
-        amount:
-          typeof (vente as any).remiseMontant === 'number'
-            ? (vente as any).remiseMontant
-            : undefined,
-      });
-      const globalDiscountShares = prorateAmount(
-        vente.items.map((item: any) =>
-          typeof item.sousTotal === 'number' ? item.sousTotal : 0
-        ),
-        globalDiscountResolved.discountAmount
-      );
-      const baseTotal = Math.max(
-        0,
-        baseTotalBeforeGlobal - globalDiscountResolved.discountAmount
-      );
-      const stampAmount = computeStampDuty(
-        baseTotal,
-        threshold,
-        parseStampNumber(timbreMontant, DEFAULT_STAMP_AMOUNT)
-      );
-      const expectedTotal = baseTotal + stampAmount;
-      const totalTTC = Math.abs(vente.total - expectedTotal) < 0.01 ? vente.total : expectedTotal;
-
-      // Si la facture a déjà les données de certification (depuis le state)
-      if ((vente as any).securityElements) {
-        securityElements = (vente as any).securityElements;
-        totauxParGroupe = (vente as any).totauxParGroupe;
-      } else {
-        // Sinon, certifier maintenant
-        const certifyResponse = await fetch('/api/esecef/certify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            venteId: vente.id,
-            typeFacture: 'FV',
-          })
-        });
-        
-        if (!certifyResponse.ok) {
-          throw new Error('Erreur lors de la certification de la facture');
-        }
-        
-        const responseData = await certifyResponse.json();
-        securityElements = responseData.securityElements;
-        totauxParGroupe = responseData.totauxParGroupe;
-      }
-      
-      // Importer la fonction d'impression certifiée
-      const { printStoredCertifiedInvoice } = await import('@/utils/printCertifiedInvoice');
-      
-      // Préparer les données de la facture certifiée
-      const now = new Date();
-      const factureData = {
-        // Informations pharmacie
-        pharmacieName: config.nomEtablissement || config.raisonSociale,
-        raisonSociale: config.raisonSociale,
-        boitePostale: config.boitePostale,
-        nif: config.nif,
-        rccm: config.rccm,
-        adresse: config.adresse,
-        telephone: config.telephone,
-        email: config.email,
-        paperWidthMm: 50,
-        
-        // Type et numéro
-        typeFacture: 'FV',
-        numeroFacture: vente.numeroFacture,
-        isCopie: false,
-        isAnnulee: false,
-        
-        // Date et heure (utiliser la date de certification si dispo, sinon maintenant)
-        dateEtablissement: securityElements.dateHeure ? new Date(securityElements.dateHeure).toLocaleDateString('fr-FR') : now.toLocaleDateString('fr-FR'),
-        heureEtablissement: securityElements.dateHeure ? new Date(securityElements.dateHeure).toLocaleTimeString('fr-FR') : now.toLocaleTimeString('fr-FR'),
-        
-        // Opérateur
-        operateur: vente.vendeur || 'Vendeur',
-        
-        // ISF
-        isf: config.isf,
-        
-        // Client
-        client: vente.client ? {
-          nif: vente.client.nif || undefined,
-          nom: `${vente.client.nom} ${vente.client.prenom}`,
-          adresse: vente.client.adresse,
-          contact: vente.client.telephone || vente.client.email
-        } : undefined,
-        
-        // Articles
-        items: [
-          ...vente.items.map((item: any, index: number) => {
-            const quantite =
-              typeof item.quantite === 'number' ? item.quantite : 0;
-            const prixUnitaire =
-              typeof item.prixUnitaire === 'number' ? item.prixUnitaire : 0;
-            const itemBaseAmount = prixUnitaire * quantite;
-            const itemDiscount = resolveDiscount({
-              baseAmount: itemBaseAmount,
-              type: (item as any).remiseType,
-              percent: typeof item.remise === 'number' ? item.remise : undefined,
-              value:
-                typeof (item as any).remiseValeur === 'number'
-                  ? (item as any).remiseValeur
-                  : undefined,
-              amount:
-                typeof (item as any).remiseMontant === 'number'
-                  ? (item as any).remiseMontant
-                  : undefined,
-            });
-            const lineAmountBeforeGlobal =
-              typeof item.sousTotal === 'number' ? item.sousTotal : itemDiscount.netAmount;
-            const globalShare = globalDiscountShares[index] || 0;
-            const lineAmount = Math.max(0, lineAmountBeforeGlobal - globalShare);
-            const hasDiscount = itemDiscount.discountAmount > 0 || globalShare > 0;
-            const totalDiscountAmount = itemDiscount.discountAmount + globalShare;
-            const totalDiscountPercent =
-              itemBaseAmount > 0 ? (totalDiscountAmount / itemBaseAmount) * 100 : 0;
-            const lineUnitPrice = quantite > 0 ? lineAmount / quantite : prixUnitaire;
-
-            return {
-              nom: item.medicament?.nom || 'Article',
-              code: item.medicament?.id,
-              quantite,
-              prixUnitaire: lineUnitPrice,
-              montant: lineAmount,
-              groupeTaxation:
-                (item as any).groupeTaxation ||
-                (item.medicament as any)?.groupeTaxation ||
-                'B',
-              prixOriginal: hasDiscount ? prixUnitaire : undefined,
-              descriptionModification: hasDiscount
-                ? itemDiscount.discountType === 'AMOUNT' && globalShare <= 0
-                  ? `Remise ${itemDiscount.discountAmount.toFixed(0)} FCFA`
-                  : `Remise ${formatPercentage(totalDiscountPercent)}%`
-                : undefined,
-            };
-          }),
-          ...(stampAmount > 0 ? [{
-            nom: 'Frais de timbre',
-            code: 'TIMBRE',
-            quantite: 1,
-            prixUnitaire: stampAmount,
-            montant: stampAmount,
-            groupeTaxation: 'A',
-          }] : [])
-        ],
-        
-        // Totaux par groupe (reçus de l'API ou calculés par défaut)
-        totauxParGroupe: totauxParGroupe || {
-          'B': {
-            totalHT: vente.sousTotal / 1.19,
-            totalTVA: vente.tva,
-            tauxTVA: 19
-          }
-        },
-        
-        // Totaux globaux
-        totalTVA: vente.tva,
-        totalTTC: totalTTC,
-        
-        // Paiements
-        paiements: [{
-          type: vente.methodePaiement === 'especes' ? 'ESPECES' :
-                vente.methodePaiement === 'carte' ? 'CARTEBANCAIRE' :
-                vente.methodePaiement === 'cheque' ? 'CHEQUES' :
-                'VIREMENT',
-          montant: totalTTC
-        }],
-        
-        // Éléments de sécurité e-SECeF
-        securityElements: securityElements
-      };
-      
-      await printStoredCertifiedInvoice(vente.id);
-      
-    } catch (error) {
-      console.error('Erreur lors de l\'impression de la facture:', error);
-      alert('Erreur lors de l\'impression de la facture.');
     }
   };
 
@@ -587,10 +341,11 @@ export const SalesManagement = () => {
       </div>
       <SaleWorkbench products={medicaments} cart={cart.map(line => ({ product: line.medicament, quantity: line.quantite, amount: getCartItemDiscount(line).netAmount }))} total={cartTotals.total} onAdd={id => { const med = medicaments.find(m => m.id === id); if (med) addToCart(med); }} onQuantity={updateCartItemQuantity} onRemove={removeFromCart} onCheckout={() => setIsCheckoutOpen(true)} busy={certificationStatus === 'processing' || fiscalLoading || !fiscalConfiguration?.catalogueFiscal} />
 
+      {preview}
       {/* Checkout Modal */}
       <Modal 
         isOpen={isCheckoutOpen} 
-        onClose={() => setIsCheckoutOpen(false)} 
+        onClose={() => { if (certificationStatus !== 'processing') setIsCheckoutOpen(false); }}
         title="Finaliser la vente"
         size="lg"
       >
@@ -919,7 +674,7 @@ export const SalesManagement = () => {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => handlePrintFacture(vente)}
+                      onClick={() => showInvoice({ id: vente.id, copy: true })}
                       title="Imprimer la facture"
                     >
                       <Printer size={16} />

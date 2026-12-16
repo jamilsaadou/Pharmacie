@@ -62,3 +62,73 @@ test('security time comes from the fiscal record, credit reason is escaped and p
  assert.equal(html.split('Retour &lt;A&gt;').length,2);
  assert.ok(html.includes('Autre note'));
 });
+
+function invoiceRoute(endpoint, record, authenticate = async () => {}) {
+  const deps = {
+    '@/lib/session': { requireUser: authenticate },
+    '@/lib/prisma': { prisma: { factureESECeF: {
+      findFirst: async ({where}) => where.id === 'f1' || where.venteId === 'v1' ? record : null,
+      findMany: async () => [record], count: async () => 1,
+    } } },
+    '@/lib/api-error': load('src/lib/api-error.ts'),
+    '@/utils/printCertifiedInvoice': print,
+    '@/utils/amountInWords': words,
+  };
+  const route = load('src/app/api/invoice/' + endpoint + '/route.ts', name => deps[name] || require(name));
+  return query => route.GET(new (require('next/server').NextRequest)('http://localhost/api/invoice/' + endpoint + '?' + query));
+}
+
+function storedSale() {
+  const record = {
+    mode: 'ttc', type: 'FV', operator: { name: 'Opérateur' },
+    _issuer: { nomEtablissement: 'Pharmacie' },
+    _security: { codeSECeFDGI: 'DEMO', nim: 'DEMO-1', counters: '1/1 FV', dateTime: '16/12/2026 11:08:23', qrCode: 'DEMO-QR' },
+    items: [
+      { name: 'Article', taxGroup: 'A', price: 6000, quantity: 1 },
+      { name: 'Timbre', taxGroup: 'L', price: 200, quantity: 1 },
+    ],
+    _totals: { total: 6200, vtotal: 0, haa: 6000, vaa: 0, ta: 0, hal: 200, val: 0, tl: 0 },
+    payment: [{ name: 'ESPECES', amount: 6200 }],
+  };
+  return { id: 'f1', numeroFacture: 'FC-1', statut: 'certifiee', requestData: JSON.stringify(record),
+    vente: { id: 'v1', vendeur: 'Aïcha', items: [{ id: 'a1', libelle: 'Article' }] } };
+}
+
+test('Original and duplicate use the same certified A4 snapshot without changing the mobile JSON', async () => {
+  const get = invoiceRoute('document', storedSale());
+  const original = await get('venteId=v1&format=preview');
+  assert.equal(original.status, 200);
+  assert.match(original.headers.get('cache-control'), /no-store/);
+  const { html } = await original.json();
+  assert.doesNotMatch(html, /onclick=|DUPLICATA/);
+  const copy = await (await get('factureId=f1&copie=1&format=html')).text();
+  assert.match(copy, /DUPLICATA FACTURE DE VENTE/);
+  assert.match(copy, /window.print\(\)/);
+  for (const body of [html, copy]) {
+    for (const label of ['SECeF Heure : 11:08:23', 'Article (A-EX)', 'TIMBRE[L]', 'ESPECES', '6.200', 'Caissier : Aïcha', '<svg']) {
+      assert.ok(body.includes(label), label);
+    }
+  }
+  const json = await (await get('venteId=v1')).json();
+  assert.deepEqual(json.paiements, [{ name: 'ESPECES', amount: 6200 }]);
+});
+
+test('Preview still requires a session and a complete certified snapshot', async () => {
+  const query = 'venteId=v1&format=preview';
+  const unauthenticated = invoiceRoute('document', storedSale(), async () => { throw Error('SESSION_REQUIRED'); });
+  assert.equal((await unauthenticated(query)).status, 401);
+  const incomplete = invoiceRoute('document', { ...storedSale(), requestData: '{}' });
+  const response = await incomplete(query);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /Instantané fiscal incomplet/);
+});
+
+test('History includes stamp from certification and falls back to stored sale lines for older invoices', async () => {
+  const sale = storedSale();
+  const get = invoiceRoute('certified', sale);
+  const lines = async () => (await (await get('')).json()).factures[0].vente;
+  assert.equal((await lines()).itemsCount, 2);
+  assert.equal((await lines()).items[1].groupeTaxation, 'L');
+  sale.requestData = '{}';
+  assert.equal((await lines()).items[0].id, 'a1');
+});

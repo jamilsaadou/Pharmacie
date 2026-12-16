@@ -1,3 +1,4 @@
+import { buildCertifiedInvoiceHtml } from '@/utils/printCertifiedInvoice';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireUser } from '@/lib/session';
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
       const ts=record.items.filter((i:any)=>i.taxGroup===item.taxGroup).reduce((sum:number,i:any)=>sum+(Number(i.taxSpecificAmount)||0),0);
       groups[item.taxGroup]={totalHT:ht-ts,totalTVA:tva,tauxTVA:rate,totalTS:ts};
     }
-    return NextResponse.json({
+    const data = {
       environnement:issuer.environnement,pharmacieName:issuer.nomEtablissement,raisonSociale:issuer.raisonSociale,nif:record.nif,rccm:issuer.rccm,adresse:issuer.adresse,telephone:issuer.telephone,email:issuer.email,boitePostale:issuer.boitePostale,
       motifAvoir:record.cmta || null,
       modePrix:record.mode.toLowerCase(),commentaires:['cmta','cmtb','cmtc','cmtd','cmte','cmtf','cmtg','cmth'].map(k=>record[k]).filter(Boolean),isf:record.isf,typeFacture:record.type,numeroFacture:facture.numeroFacture,isCopie:request.nextUrl.searchParams.get('copie')==='1',referenceFactureOriginale:record.reference,
@@ -33,6 +34,17 @@ export async function GET(request: NextRequest) {
       totauxParGroupe:groups,totalTVA:totals.vtotal,totalTTC:totals.total,isbTotal:totals.isb,isbTaux:record.isb,taxeSpecifiqueTotal:totals.ts,paiements:record.payment?.length?record.payment:[{type:facture.vente.methodePaiement,montant:totals.total}],
       montantEnLettres:invoiceAmountInWords(totals.total,record.type),
       securityElements:{codeSECeFDGI:security.codeSECeFDGI,nim:security.nim,compteurs:security.counters,dateHeure:security.dateTime,qrCodeData:security.qrCode}
-    });
+    };
+    const format = request.nextUrl.searchParams.get('format');
+    const headers = { 'Cache-Control': 'private, no-store' };
+    if (format === 'preview' || format === 'html') {
+      const paiements = data.paiements.map((p: any) => ({
+        type: p.type || p.name, montant: p.montant ?? p.amount,
+      }));
+      const html = await buildCertifiedInvoiceHtml({ ...data, paiements }, format === 'preview');
+      if (format === 'preview') return NextResponse.json({ html }, { headers });
+      return new NextResponse(html, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
+    }
+    return NextResponse.json(data, { headers });
   } catch(error) {return apiError(error);}
 }

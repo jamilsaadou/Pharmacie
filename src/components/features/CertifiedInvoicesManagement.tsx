@@ -1,5 +1,6 @@
 'use client';
 
+import { useInvoicePreview } from './InvoicePreview';
 import React, { useMemo, useState, useEffect } from 'react';
 import { Card } from '../ui/Card';
 import Button from '../ui/Button';
@@ -130,41 +131,44 @@ export function CertifiedInvoicesManagement({
     return { totalAmount, avoirCount, todayCount, isbCount };
   }, [factures]);
 
+  const [loadError, setLoadError] = useState('');
+  const [revision, reload] = React.useReducer((n: number) => n + 1, 0);
+
   useEffect(() => {
-    loadFactures();
-  }, [pagination.page, search, dateFrom, dateTo, filterIsb]);
-
-  const loadFactures = async () => {
-    try {
+    const controller = new AbortController();
+    async function loadFactures() {
       setLoading(true);
-      const params = new URLSearchParams({
-        page: pagination.page.toString(),
-        limit: pagination.limit.toString(),
-      });
-
-      if (search) params.append('search', search);
-      if (dateFrom) params.append('dateFrom', dateFrom);
-      if (dateTo) params.append('dateTo', dateTo);
-
-      if (filterIsb) params.append('isbOnly', '1');
-      const response = await fetch(`/api/invoice/certified?${params}`);
-      const data = await response.json();
-
-      if (data.success) {
+      setLoadError('');
+      try {
+        const params = new URLSearchParams({
+          page: String(pagination.page), limit: String(pagination.limit),
+          search, dateFrom, dateTo,
+        });
+        if (filterIsb) params.append('isbOnly', '1');
+        const response = await fetch('/api/invoice/certified?' + params, {
+          signal: controller.signal, cache: 'no-store',
+        });
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        if (!response.ok || !data.success) throw new Error();
         setFactures(data.factures);
         setPagination(data.pagination);
+      } catch {
+        if (controller.signal.aborted) return;
+        setFactures([]);
+        setLoadError('Chargement impossible. Vérifiez votre connexion puis cliquez sur Actualiser.');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
-    } catch (error) {
-      console.error('Erreur lors du chargement des factures:', error);
-    } finally {
-      setLoading(false);
     }
-  };
+    void loadFactures();
+    return () => controller.abort();
+  }, [pagination.page, pagination.limit, search, dateFrom, dateTo, filterIsb, revision]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     setPagination((prev) => ({ ...prev, page: 1 }));
-    loadFactures();
+    reload();
   };
 
   const formatDate = (dateString: string) => {
@@ -194,10 +198,13 @@ export function CertifiedInvoicesManagement({
     setShowDetailModal(true);
   };
 
-  const handlePrint = async (facture: FactureCertifiee) => { const { printStoredCertifiedInvoice } = await import('@/utils/printCertifiedInvoice'); await printStoredCertifiedInvoice(facture.id, true, true); };
+  const { showInvoice, preview } = useInvoicePreview();
+  const handlePrint = (facture: FactureCertifiee) =>
+    showInvoice({ id: facture.id, copy: true, byFactureId: true });
 
   return (
     <div className="certified-page relative space-y-6">
+      {preview}
       <style jsx global>{`
         @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Space+Grotesk:wght@400;500;600;700&display=swap');
         .certified-page {
@@ -231,7 +238,7 @@ export function CertifiedInvoicesManagement({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={loadFactures} disabled={loading} variant="secondary" className="gap-2">
+            <Button onClick={() => reload()} disabled={loading} variant="secondary" className="gap-2">
               <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
               Actualiser
             </Button>
@@ -288,7 +295,7 @@ export function CertifiedInvoicesManagement({
               <input
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setPagination(prev => ({ ...prev, page: 1 })); }}
                 placeholder="Rechercher par N° facture, code SECeF ou UID..."
                 className="w-full rounded-full border border-slate-200/80 bg-white/90 px-10 py-2 text-sm text-slate-700 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-200"
               />
@@ -298,7 +305,7 @@ export function CertifiedInvoicesManagement({
               <input
                 type="date"
                 value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
+                onChange={(e) => { setDateFrom(e.target.value); setPagination(prev => ({ ...prev, page: 1 })); }}
                 className="w-full rounded-full border border-slate-200/80 bg-white/90 px-9 py-2 text-sm text-slate-700 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-200"
               />
             </div>
@@ -307,7 +314,7 @@ export function CertifiedInvoicesManagement({
               <input
                 type="date"
                 value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
+                onChange={(e) => { setDateTo(e.target.value); setPagination(prev => ({ ...prev, page: 1 })); }}
                 className="w-full rounded-full border border-slate-200/80 bg-white/90 px-9 py-2 text-sm text-slate-700 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-200"
               />
             </div>
@@ -337,7 +344,7 @@ export function CertifiedInvoicesManagement({
             ) : factures.length === 0 ? (
               <div className="py-10 text-center text-sm text-slate-500">
                 <FileText className="mx-auto mb-2 text-slate-300" size={32} />
-                Aucune facture certifiée trouvée
+                {loadError || 'Aucune facture certifiée trouvée'}
               </div>
             ) : (
               factures.map((facture) => (
@@ -430,7 +437,7 @@ export function CertifiedInvoicesManagement({
                 ) : factures.length === 0 ? (
                   <tr>
                     <td colSpan={showIsbColumn ? 8 : 7} className="px-6 py-8 text-center text-sm text-slate-500">
-                      Aucune facture certifiée trouvée
+                      {loadError || 'Aucune facture certifiée trouvée'}
                     </td>
                   </tr>
                 ) : (

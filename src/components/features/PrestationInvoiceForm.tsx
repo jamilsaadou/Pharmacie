@@ -1,5 +1,6 @@
 'use client';
 
+import { useInvoicePreview } from './InvoicePreview';
 import { useRef, useMemo, useState } from 'react';
 import { Plus, X, FileText, AlertCircle } from 'lucide-react';
 import Button from '@/components/ui/Button';
@@ -183,6 +184,7 @@ export function PrestationInvoiceForm({ invoiceType }: PrestationInvoiceFormProp
     setIsbCustomRate(0);
   };
 
+  const { showInvoice, preview } = useInvoicePreview();
   const handleCheckout = async () => {
     if (items.length === 0) return;
 
@@ -273,62 +275,16 @@ export function PrestationInvoiceForm({ invoiceType }: PrestationInvoiceFormProp
 
       const certifyData = await certifyResponse.json();
       const securityElements = certifyData.securityElements;
-      const totauxParGroupe = certifyData.totauxParGroupe;
+
 
       pendingVente.current = null;
         setCertificationStatus('success');
       setCertificationMessage('Facture certifiée avec succès!');
       setCertificationCode(securityElements?.codeSECeFDGI || '');
 
-      await refreshData();
-
-      const configResponse = await fetch('/api/esecef/config');
-      if (!configResponse.ok) {
-        throw new Error('Configuration e-SECeF manquante.');
-      }
-      const config = await configResponse.json();
-
-      const { printCertifiedInvoice } = await import('@/utils/printCertifiedInvoice');
-      const now = new Date();
-
-      const rawTotauxParGroupe =
-        totauxParGroupe ||
-        items.reduce((acc: any, item) => {
-          const groupe = item.groupeTaxation || 'B';
-          const tauxTVA = groupe === 'A' ? 0 : 19;
-          if (!acc[groupe]) {
-            acc[groupe] = { totalHT: 0, totalTVA: 0, tauxTVA };
-          }
-          const montantHT = item.montant * multiplier;
-          if (groupe === 'A') {
-            acc[groupe].totalHT += montantHT;
-          } else {
-            acc[groupe].totalHT += montantHT;
-            acc[groupe].totalTVA += montantHT * 0.19;
-          }
-          return acc;
-        }, {});
-
-      const totauxAreNegative = Object.values(rawTotauxParGroupe).some(
-        (t: any) => t.totalHT < 0 || t.totalTVA < 0
-      );
-      const totauxSigned = isFactureAvoir && !totauxAreNegative
-        ? Object.fromEntries(
-            Object.entries(rawTotauxParGroupe).map(([groupe, totaux]: any) => [
-              groupe,
-              {
-                ...totaux,
-                totalHT: typeof totaux.totalHT === 'number' ? totaux.totalHT * multiplier : totaux.totalHT,
-                totalTVA: typeof totaux.totalTVA === 'number' ? totaux.totalTVA * multiplier : totaux.totalTVA,
-              },
-            ])
-          )
-        : rawTotauxParGroupe;
-
-      const { printStoredCertifiedInvoice } = await import('@/utils/printCertifiedInvoice');
-      await printStoredCertifiedInvoice(vente.id);;
-
       resetForm();
+      showInvoice({ id: vente.id });
+      void refreshData().catch(error => console.error('Actualisation des ventes impossible', error));
     } catch (error: any) {
       console.error('Erreur lors de la création de la facture:', error);
       setCertificationStatus('error');
@@ -338,6 +294,7 @@ export function PrestationInvoiceForm({ invoiceType }: PrestationInvoiceFormProp
 
   return (
     <div className="space-y-6">
+      {preview}
       {isFactureAvoir && (
         <Card className="p-4 border border-orange-200 bg-orange-50/60">
           <label className="block text-sm font-medium text-gray-700 mb-2">
