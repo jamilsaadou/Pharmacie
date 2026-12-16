@@ -63,10 +63,10 @@ test('security time comes from the fiscal record, credit reason is escaped and p
  assert.ok(html.includes('Autre note'));
 });
 
-function invoiceRoute(endpoint, record, authenticate = async () => {}) {
+function invoiceRoute(endpoint, record, authenticate = async () => {}, settings = {}) {
   const deps = {
     '@/lib/session': { requireUser: authenticate },
-    '@/lib/prisma': { prisma: { factureESECeF: {
+    '@/lib/prisma': { prisma: { parametres: settings, factureESECeF: {
       findFirst: async ({where}) => where.id === 'f1' || where.venteId === 'v1' ? record : null,
       findMany: async () => [record], count: async () => 1,
     } } },
@@ -172,4 +172,27 @@ test('SFE 9 and 10 in HT and TTC reproduce group totals, ISB and A4 order',async
 test('Services C and D use their own synchronized rates',()=>{
   assert.equal(services.serviceUnitPrice(1000,'TTC',10),1100);
   assert.equal(services.serviceUnitPrice(1000,'TTC',5),1050);
+});
+
+test('RCCM on A4 and Android respects the original issuer and preserves signed records', async () => {
+  const sale = storedSale();
+  sale.configuration = { actif: true, nif: '123' };
+  const record = {...JSON.parse(sale.requestData), nif:'123'};
+  sale.requestData = JSON.stringify(record);
+  const get = invoiceRoute('document', sale, undefined, {findUnique: async ({where}) => {
+    assert.equal(where.cle, 'entreprise.rccm');
+    return {valeur: ' NE-DEMO/001 '};
+  }});
+  assert.equal((await (await get('venteId=v1')).json()).rccm, 'NE-DEMO/001');
+  const html = await (await get('factureId=f1&copie=1&format=html')).text();
+  assert.ok(html.includes('NIF : 123</div><div>RCCM : NE-DEMO/001'));
+  assert.equal(sale.requestData, JSON.stringify(record));
+  sale.configuration.nif = '999';
+  assert.equal((await (await get('venteId=v1')).json()).rccm, undefined);
+  sale.configuration = {actif:false,nif:'123'};
+  assert.equal((await (await get('venteId=v1')).json()).rccm, undefined);
+  sale.configuration.actif = true;
+  record._issuer.rccm = 'ORIGINAL';
+  sale.requestData = JSON.stringify(record);
+  assert.equal((await (await get('venteId=v1')).json()).rccm, 'ORIGINAL');
 });

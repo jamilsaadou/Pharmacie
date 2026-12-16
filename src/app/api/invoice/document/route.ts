@@ -15,6 +15,15 @@ export async function GET(request: NextRequest) {
     const record=JSON.parse(facture.requestData); const config=facture.configuration;
     const issuer=record._issuer; const totals=record._totals; const security=record._security;
     if(!issuer||!totals||!security) throw new Error('Instantané fiscal incomplet. Rapprochez la facture avec e‑MCF avant de l’imprimer.');
+    // Complete only missing issuer details for this active registration.
+    // Never replace a historical number or rewrite the certified snapshot.
+    let rccm = issuer.rccm?.trim();
+    if (!rccm && config?.actif && record.nif && record.nif === config.nif) {
+      const setting = await prisma.parametres.findUnique({
+        where: { cle: 'entreprise.rccm' }, select: { valeur: true },
+      });
+      rccm = setting?.valeur?.trim();
+    }
     const groups:Record<string,any>={};
     for(const item of record.items) {
       const letter=item.taxGroup.toLowerCase(); if(groups[item.taxGroup]) continue;
@@ -24,7 +33,7 @@ export async function GET(request: NextRequest) {
       groups[item.taxGroup]={totalHT:ht-ts,totalTVA:tva,tauxTVA:rate,totalTS:ts};
     }
     const data = {
-      environnement:issuer.environnement,pharmacieName:issuer.nomEtablissement,raisonSociale:issuer.raisonSociale,nif:record.nif,rccm:issuer.rccm,adresse:issuer.adresse,telephone:issuer.telephone,email:issuer.email,boitePostale:issuer.boitePostale,
+      environnement:issuer.environnement,pharmacieName:issuer.nomEtablissement,raisonSociale:issuer.raisonSociale,nif:record.nif,rccm,adresse:issuer.adresse,telephone:issuer.telephone,email:issuer.email,boitePostale:issuer.boitePostale,
       motifAvoir:record.cmta || null,
       modePrix:record.mode.toLowerCase(),commentaires:['cmta','cmtb','cmtc','cmtd','cmte','cmtf','cmtg','cmth'].map(k=>record[k]).filter(Boolean),isf:record.isf,typeFacture:record.type,numeroFacture:facture.numeroFacture,isCopie:request.nextUrl.searchParams.get('copie')==='1',referenceFactureOriginale:record.reference,
       caissier:facture.vente?.vendeur?.trim() || undefined,
