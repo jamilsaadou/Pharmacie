@@ -10,7 +10,7 @@ const StockOperations = dynamic(() => import('@/components/features/StockOperati
 const CashManagement = dynamic(() => import('@/components/features/CashManagement'));
 const StockManagement = dynamic(() => import('@/components/features/StockManagement'), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
 const RayonManagement = dynamic(() => import('@/components/features/RayonManagement'), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
-const SalesManagement = dynamic(() => import('@/components/features/SalesManagement').then(m => m.SalesManagement), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
+import { SalesManagement } from '@/components/features/SalesManagement';
 const ClientManagement = dynamic(() => import('@/components/features/ClientManagement').then(m => m.ClientManagement), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
 const FournisseurManagement = dynamic(() => import('@/components/features/FournisseurManagement').then(m => m.FournisseurManagement), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
 const CommandeManagement = dynamic(() => import('@/components/features/CommandeManagement'), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
@@ -24,11 +24,12 @@ const UserManagement = dynamic(() => import('@/components/features/UserManagemen
 const LogsManagement = dynamic(() => import('@/components/features/LogsManagement'), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
 import LoginPage from '@/components/features/LoginPage';
 const ESECeFConfiguration = dynamic(() => import('@/components/features/ESECeFConfiguration').then(m => m.ESECeFConfiguration), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
-const CreditNoteCreation = dynamic(() => import('@/components/features/CreditNoteCreation'), { loading: () => <div className="cs-loading">Ouverture des avoirs…</div> });
-const InvoiceCreation = dynamic(() => import('@/components/features/InvoiceCreation').then(m => m.InvoiceCreation), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
+import CreditNoteCreation from '@/components/features/CreditNoteCreation';
+import { InvoiceCreation } from '@/components/features/InvoiceCreation';
 const PendingInvoicesManagement = dynamic(() => import('@/components/features/PendingInvoicesManagement').then(m => m.PendingInvoicesManagement), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
 const FacturationManagement = dynamic(() => import('@/components/features/FacturationManagement').then(m => m.FacturationManagement), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
-const CertifiedInvoicesManagement = dynamic(() => import('@/components/features/CertifiedInvoicesManagement').then(m => m.CertifiedInvoicesManagement), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
+import { CertifiedInvoicesManagement } from '@/components/features/CertifiedInvoicesManagement';
+import SectionBoundary from '@/components/layout/SectionBoundary';
 const PrestationInvoicesManagement = dynamic(() => import('@/components/features/PrestationInvoicesManagement').then(m => m.PrestationInvoicesManagement), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
 const SettingsManagement = dynamic(() => import('@/components/features/SettingsManagement').then(m => m.SettingsManagement), { loading: () => <div className="cs-loading">Ouverture du module…</div> });
 import { useUserData } from '@/hooks/useUserData';
@@ -145,7 +146,7 @@ export default function Home() {
         <WorkspaceHeader onNavigate={setActiveSection} />
         <main id="main-content" className="ph-workspace p-4 sm:p-6 lg:p-8">
           <div className="max-w-[1480px] mx-auto">
-            {renderContent()}
+            <SectionBoundary key={activeSection}>{renderContent()}</SectionBoundary>
           </div>
         </main>
       </div>
