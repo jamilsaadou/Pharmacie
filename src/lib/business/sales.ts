@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
   return createSale(request);
 }
 
-export async function createSale(request: NextRequest, options: { requireCash?: boolean; fingerprint?: string } = {}) {
+export async function createSale(request: NextRequest, options: { expectedCashId?:string; requireCash?: boolean; fingerprint?: string } = {}) {
   try {
     const currentUser = await requireUser(false,'ventes');
     const body = await request.json();
@@ -142,6 +142,7 @@ export async function createSale(request: NextRequest, options: { requireCash?: 
       if (key) { const saved=await tx.vente.findUnique({where:{cle:key},include:{items:{include:{medicament:true}},client:true}}); if(saved){if(saved.empreinte!==fingerprint)throw Error('Cette demande est déjà enregistrée avec un autre contenu. Consultez les ventes en attente.');return saved;} }
       const numeroFacture = await nextInvoiceNumber(tx, activeConfig.nim);
       const cash=await activeCash(tx,currentUser.id);
+      if (options.expectedCashId && options.expectedCashId !== cash?.id) throw Error('La caisse d’origine a changé. Vérifiez cette vente avant de la ressaisir.');
       if (options.requireCash && !cash) throw Error('Ouvrez votre caisse avant de vendre.');
       const medicamentIds = normalizedItems
         .map((item: any) => item.medicamentId)

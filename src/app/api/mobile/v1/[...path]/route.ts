@@ -37,9 +37,9 @@ async function unwrap(response: Response) {
   }
   return data;
 }
-function saleDto(sale: any) {
+function saleDto(sale: any, management=false) {
   const { cle: _cle, empreinte: _empreinte, ...safe } = sale;
-  return { ...safe, documentUrl: sale.factureESECeF?.statut === 'certifiee' ? `/api/mobile/v1/ventes/${sale.id}/document` : null };
+  return { ...safe, documentUrl: sale.factureESECeF?.statut === 'certifiee' ? `/api/mobile/v1/${management?'gestion/':''}ventes/${sale.id}/document` : null };
 }
 async function ownedSale(id: string, userId: string) {
   const sale = await prisma.vente.findFirst({where:{id,operateurId:userId},include:saleInclude});
@@ -48,8 +48,10 @@ async function ownedSale(id: string, userId: string) {
 }
 async function dispatch(request: NextRequest, context: {params:Promise<{path:string[]}>}) {
   try {
-    const path = (await context.params).path, route = path.join('/'), method = request.method;
-    if (route === 'auth/login' && method === 'POST') {
+    const raw = (await context.params).path, method = request.method;
+    const manager = raw[0] === 'gestion';
+    const path = manager ? raw.slice(1) : raw, route = path.join('/');
+    if (!manager && route === 'auth/login' && method === 'POST') {
       const b = await bodyOf(request);
       if (typeof b.email !== 'string' || !b.email.trim() || b.email.length > 254 || typeof b.motDePasse !== 'string' || !b.motDePasse || b.motDePasse.length > 1024 || typeof b.appareil !== 'string' || !b.appareil.trim() || b.appareil.length > 100) fail(400,'VALIDATION_ERROR','email, motDePasse et appareil requis.');
       if (!takeLoginAttempt(b.email)) fail(429,'RATE_LIMITED','Trop de tentatives. Réessayez dans quinze minutes.');
@@ -62,6 +64,35 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
     }
     const session = await authenticateMobile(request.headers), user = session.utilisateur;
     return await mobileContext.run(user, async () => {
+      if (manager) {
+        await requireUser(true);
+        if (method==='GET' && route==='equipe') {
+          const [agents,caisses]=await prisma.$transaction([
+            prisma.utilisateur.findMany({select:{id:true,nom:true,prenom:true,role:true,actif:true},orderBy:{nom:'asc'}}),
+            prisma.sessionCaisse.findMany({where:{statut:'ouverte'},select:{utilisateurId:true,dateOuverture:true,utilisateur:true}})
+          ]);
+          return json({agents,caisses});
+        }
+        if (method==='POST' && path.length===2 && path[0]==='equipe') {
+          const {actif}=await bodyOf(request);
+          if (typeof actif!=='boolean'||path[1]===user.id) fail(400,'VALIDATION_ERROR','Compte ou accès invalide.');
+          await prisma.$transaction(async tx=>{
+            const changed=await tx.utilisateur.updateMany({where:{id:path[1],role:{in:['pharmacien','vendeur']}},data:{actif}});
+            if(!changed.count) fail(404,'NOT_FOUND','Agent introuvable.');
+            await tx.sessionMobile.updateMany({where:{utilisateurId:path[1],revokedAt:null},data:{revokedAt:new Date()}});
+            await tx.auditLog.create({data:{module:'system',action:'update',targetId:path[1],userId:user.id,userName:user.prenom+' '+user.nom,message:actif?'Compte réactivé depuis le mobile':'Compte suspendu depuis le mobile'}});
+          });
+          return json({actif});
+        }
+        if (!(method==='GET' && (route==='situation'||path[0]==='ventes')) &&
+            !(method==='POST' && path[0]==='ventes' && path.length===3 && path[2]==='certification'))
+          fail(404,'NOT_FOUND','Route de gestion inconnue.');
+      }
+      if (route==='sync' && method==='GET') {
+        await requireUser(false,'ventes');
+        const {snapshot}=await import('@/lib/mobile/sync');
+        return json(await snapshot());
+      }
       if (route === 'auth/logout' && method === 'POST') {
         await prisma.sessionMobile.update({where:{id:session.id},data:{revokedAt:new Date()}});
         return json({success:true});
@@ -91,9 +122,9 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         await requireUser(false,'ventes');
         const params=request.nextUrl.searchParams,{page,limit,skip}=pageParams(params),statut=params.get('statut');
         if(statut&&!['en_cours','terminee','annulee'].includes(statut))fail(400,'VALIDATION_ERROR','Statut invalide.');
-        const where:Prisma.VenteWhereInput={operateurId:user.id,date:dateRange(params),...(statut?{statut}:{})};
+        const where:Prisma.VenteWhereInput={operateurId:manager?undefined:user.id,date:dateRange(params),...(statut?{statut}:{})};
         const [total,data]=await prisma.$transaction([prisma.vente.count({where}),prisma.vente.findMany({where,skip,take:limit,orderBy:[{date:'desc'},{id:'desc'}],include:saleInclude})]);
-        return json({data:data.map(saleDto),total,page,limit});
+        return json({data:data.map(v=>saleDto(v,manager)),total,page,limit});
       }
       if (route === 'ventes' && method === 'POST') {
         await requireUser(false,'ventes');assertInvoiceAccess(user,'FV');
@@ -102,6 +133,14 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         const old=await prisma.vente.findUnique({where:{cle:user.id+':mobile:'+b.requestKey},include:saleInclude});
         if(old){if(old.empreinte!==fingerprint)fail(409,'IDEMPOTENCY_CONFLICT','Cette clé a déjà été utilisée avec un autre contenu.');return json({vente:saleDto(old),replayed:true});}
         const products=await prisma.medicament.findMany({where:{id:{in:b.items.map(i=>i.medicamentId)}},include:{conditionnements:true}});
+        if(b.fiscalRevision) {
+          const {pricing,version}=await import('@/lib/mobile/sync');
+          const fiscal=await pricing();
+          if(!fiscal.ready || fiscal.revision!==b.fiscalRevision || b.items.some(i=>{
+            const p=products.find(p=>p.id===i.medicamentId);
+            return !p || version(p)!==i.revision;
+          })) fail(409,'CATALOG_CHANGED','Tarifs ou configuration modifiés. Actualisez et vérifiez le panier.');
+        }
         const items=b.items.map(i=>{
           const product=products.find(p=>p.id===i.medicamentId),pack=i.conditionnementId?product?.conditionnements.find(p=>p.id===i.conditionnementId&&p.actif):undefined;
           if(!product||(i.conditionnementId&&!pack))fail(400,'VALIDATION_ERROR','Article ou conditionnement introuvable.');
@@ -109,15 +148,16 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         });
         const sousTotal=items.reduce((sum,i)=>sum+i.prixUnitaire*i.quantite,0);
         if(!Number.isSafeInteger(sousTotal)||sousTotal<0||sousTotal>1e9)fail(400,'VALIDATION_ERROR','Montant de vente invalide.');
-        const response=await createSale(forward(request,{...b,requestKey:'mobile:'+b.requestKey,items,sousTotal,total:sousTotal,tva:0,remise:0,typeFacture:'FV',skipCertification:false}),{requireCash:true,fingerprint});
+        const response=await createSale(forward(request,{...b,requestKey:'mobile:'+b.requestKey,items,sousTotal,total:sousTotal,tva:0,remise:0,typeFacture:'FV',skipCertification:false}),{requireCash:true,fingerprint,expectedCashId:b.cashId});
         const created=await unwrap(response);
         const sale=await ownedSale(created.id,user.id);
         return json({vente:saleDto(sale),replayed:false},sale.factureESECeF?.statut==='certifiee'?201:202);
       }
       if (path[0]==='ventes' && path.length>=2 && path.length<=3) {
         await requireUser(false,'ventes');
-        const sale=await ownedSale(path[1],user.id);
-        if(path.length===2&&method==='GET')return json({vente:saleDto(sale)});
+        const sale=manager ? await prisma.vente.findUnique({where:{id:path[1]},include:saleInclude}) : await ownedSale(path[1],user.id);
+        if(!sale) fail(404,'NOT_FOUND','Vente introuvable.');
+        if(path.length===2&&method==='GET')return json({vente:saleDto(sale,manager)});
         if(path[2]==='document'&&method==='GET') {
           if(sale.factureESECeF?.statut!=='certifiee')fail(409,'NOT_CERTIFIED','La facture n’est pas encore certifiée.');
           const url=new URL(request.url);url.search='';url.searchParams.set('venteId',sale.id);
@@ -127,11 +167,12 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         if(path[2]==='certification'&&method==='POST') {
           assertInvoiceAccess(user,sale.typeFacture);
           const f=sale.factureESECeF;
-          if(f?.statut==='certifiee')return json({vente:saleDto(sale)});
-          if(!f||f.uid||!['en_attente','erreur'].includes(f.statut))fail(409,'RECONCILIATION_REQUIRED','Un responsable doit rapprocher cette demande avec e‑MCF avant toute relance.');
+          if(f?.statut==='certifiee')return json({vente:saleDto(sale,manager)});
+          if(sale.statut!=='en_cours'||sale.typeFacture!=='FV'||!sale.operateurId||!f||f.uid||!['en_attente','erreur'].includes(f.statut))fail(409,'RECONCILIATION_REQUIRED','Un responsable doit rapprocher cette demande avec e‑MCF avant toute relance.');
+          if(manager) await prisma.auditLog.create({data:{module:'ventes',action:'update',userId:user.id,userName:user.prenom+' '+user.nom,targetId:sale.id,message:'Relance de certification par le responsable mobile'}});
           await certifyVente(sale.id);
-          const updated=await ownedSale(sale.id,user.id);
-          return json({vente:saleDto(updated)},updated.factureESECeF?.statut==='certifiee'?200:202);
+          const updated=await ownedSale(sale.id,sale.operateurId??user.id);
+          return json({vente:saleDto(updated,manager)},updated.factureESECeF?.statut==='certifiee'?200:202);
         }
       }
       if(route==='caisse'&&method==='GET') {
@@ -158,20 +199,29 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         }
         return json(await unwrap(await cashAction(forward(request,b))));
       }
-      if(route==='me/situation'&&method==='GET') {
+      if((manager?route==='situation':route==='me/situation')&&method==='GET') {
         await requireUser(false,'ventes');
-        const date=dateRange(request.nextUrl.searchParams),where={operateurId:user.id,date};
+        const date=dateRange(request.nextUrl.searchParams),operateurId=manager?undefined:user.id,where={operateurId,date};
         const situation = await prisma.$transaction(async tx => {
           const byStatus = await tx.vente.groupBy({by:['statut'],where,_count:{_all:true}});
-          const completed = await tx.vente.groupBy({by:['typeFacture'],where:{...where,statut:'terminee',factureESECeF:{statut:'certifiee'}},_sum:{total:true},_count:{_all:true}});
-          const payments = await tx.encaissement.groupBy({by:['mode'],where:{vente:{operateurId:user.id},date},_sum:{montant:true},_count:{_all:true}});
+          const completed = await tx.vente.groupBy({by:['typeFacture','operateurId','vendeur'],where:{...where,statut:'terminee',factureESECeF:{statut:'certifiee'}},_sum:{total:true},_count:{_all:true}});
+          const payments = await tx.encaissement.groupBy({by:['mode'],where:{vente:{operateurId},date},_sum:{montant:true},_count:{_all:true}});
+          const agents=new Map<string,{id:string|null;nom:string;nombre:number;net:number}>();
           let montantVentes=0,montantAvoirs=0,nombre=0;
           for(const group of completed) {
             const amount=Math.abs(group._sum.total??0);
             if(['FA','EA'].includes(group.typeFacture))montantAvoirs+=amount;else montantVentes+=amount;
             nombre+=group._count._all;
+            if(manager) {
+              const key=group.operateurId??'historique:'+group.vendeur;
+              const agent=agents.get(key)??{id:group.operateurId,nom:group.vendeur,nombre:0,net:0};
+              agent.nombre+=group._count._all;
+              agent.net+=['FA','EA'].includes(group.typeFacture)?-amount:amount;
+              agents.set(key,agent);
+            }
           }
-          return {operateurId:user.id,periode:{from:date.gte??null,to:date.lt??null},
+          return {operateurId:operateurId??null,periode:{from:date.gte??null,to:date.lt??null},
+            ...(manager?{parAgent:Array.from(agents.values()).sort((a,b)=>b.net-a.net)}:{}),
             ventesParStatut:byStatus.map(g=>({statut:g.statut,nombre:g._count._all})),
             ventesCertifiees:{nombre,total:montantVentes-montantAvoirs,montantVentes,montantAvoirs},
             encaissementsParMode:payments.map(g=>({mode:g.mode,montant:g._sum.montant??0,nombre:g._count._all}))};

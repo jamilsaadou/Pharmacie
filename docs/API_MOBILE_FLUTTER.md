@@ -2,7 +2,7 @@
 
 Le backend fournit `/api/mobile/v1`. Cette API partage la base PostgreSQL, les réservations de stock, les comptes utilisateurs et la certification e‑MCF de l’application web. Les comptes sont créés et habilités par l’administrateur dans l’application web.
 
-Livrables : [contrat OpenAPI](openapi-mobile-v1.json), [client Dart Android/iOS](flutter/pharmacare_api.dart). Le client est une base d’intégration ; l’interface Flutter n’est pas incluse.
+Livrables : [contrat OpenAPI](openapi-mobile-v1.json), [client Dart Android/iOS](flutter/pharmacare_api.dart). Le projet Android complet est dans le dossier voisin `application mobile facture certifiée`. Son client et ses écrans sont dans `lib/`. Le client Dart de cette documentation reste un exemple minimal.
 
 ## Installation serveur
 
@@ -45,7 +45,7 @@ Toutes les autres routes exigent `Authorization: Bearer <accessToken>`. Aucun co
 
 Conserver le jeton dans le stockage sécurisé du téléphone (Keychain/Keystore), jamais dans les logs ni dans le code source. La limitation des connexions est commune au web et au mobile : huit tentatives par email sur quinze minutes, en mémoire de l’instance serveur ; un déploiement multi-instance nécessite un limiteur partagé.
 
-Un vendeur peut consulter le stock nécessaire à ses ventes même sans permission de modification du stock. Les modules `ventes`, `caisse`, `clients` et les habilitations de facture sont contrôlés côté serveur. Chaque utilisateur, y compris l’administrateur via cette API mobile, voit uniquement **ses propres ventes et ses propres caisses**. Le stock est celui de la pharmacie, commun aux agents : aucune affectation physique individuelle de stock n’est créée. Les anciennes ventes sans `operateurId` ne sont pas attribuées rétroactivement à un vendeur.
+Un vendeur peut consulter le stock nécessaire à ses ventes même sans permission de modification du stock. Les modules `ventes`, `caisse`, `clients` et les habilitations de facture sont contrôlés côté serveur. Les routes personnelles limitent les lectures à l’agent connecté. Un administrateur dispose des routes distinctes `/gestion` pour superviser la pharmacie. Le stock est celui de la pharmacie, commun aux agents : aucune affectation physique individuelle de stock n’est créée. Les anciennes ventes sans `operateurId` ne sont pas attribuées rétroactivement à un vendeur.
 
 ## Routes
 
@@ -247,3 +247,23 @@ dart analyze docs/flutter/pharmacare_api.dart
 ```
 
 Le script d’intégration exige PostgreSQL et un compte ayant le droit de créer une base temporaire. Il démarre le serveur de production compilé sur le port 3103 (`MOBILE_QA_PORT` permet de le changer), applique les migrations dans une base dédiée, vérifie les accès et les transactions, puis supprime cette base. Il ne soumet aucune facture à la DGI : l’absence de taxes synchronisées arrête la certification avant tout appel externe. Les documents certifiés utilisés pour vérifier les totaux nets sont des fixtures synthétiques dans cette base temporaire.
+
+## Application Android et synchronisation v1.1
+
+Déployer cette version du serveur avant la première utilisation. Aucun changement de schéma supplémentaire par rapport à v1.0. Le téléphone demande à la première ouverture l’origine HTTPS, sans chemin. Le client ajoute lui-même `/api/mobile/v1`.
+
+| Route supplémentaire | Accès et réponse |
+|---|---|
+| GET /sync | Module ventes. Catalogue complet sans photos, prix, conditionnements actifs, stock, lots vendables agrégés côté téléphone selon leur date de péremption et paramètres tarifaires. |
+| GET /gestion/situation | Admin. Mêmes bornes que /me/situation. Synthèse globale, avoirs déduits, montants nets et nombre de documents dans parAgent. |
+| GET /gestion/equipe | Admin. Identité, rôle, accès des agents et caisses ouvertes. |
+| POST /gestion/equipe/{id} | Admin. Corps `{"actif":false}` pour suspendre ou `true` pour réactiver un vendeur ou pharmacien. Affecte le web et le mobile, révoque les sessions mobiles et écrit un audit. |
+| GET /gestion/ventes et /gestion/ventes/{id} | Admin. Liste paginée et détail pour tous les opérateurs. |
+| GET /gestion/ventes/{id}/document | Admin. Même format et paramètre copie que le document personnel. |
+| POST /gestion/ventes/{id}/certification | Admin. Relance tracée d’une FV en cours attribuée à un opérateur, en attente ou erreur sans UID. Aucun transfert de caisse. |
+
+Les nouvelles ventes restent sur POST /ventes, y compris pour l’administrateur. Une vente Android ajoute trois contrôles à la charge utile initiale. Le téléphone copie `cashId` depuis `current.id` de /caisse, `fiscalRevision` depuis `fiscal.revision` de /sync et `items[].revision` depuis la révision de chaque produit. Fournir les trois ensemble. Le serveur relit les tarifs, vérifie la caisse sous verrou et réserve les lots disponibles. Un changement de catalogue renvoie 409 CATALOG_CHANGED. Les anciens clients en ligne restent compatibles. Un rejeu identique récupère toujours le résultat connu avant la vérification des nouveaux tarifs.
+
+La file du téléphone n’est pas une réservation. Les paniers sans réponse restent sous leur clé initiale. Les refus métier nécessitent une vérification manuelle. Les ventes acceptées mais en attente de certification passent dans l’historique serveur. Un appareil sans réseau ne peut pas constater une suspension immédiatement. Les données locales sont bornées par l’expiration de la session. Le téléphone n’embarque aucun secret e-MCF.
+
+L’application transforme les documents FV certifiés en tickets PDF, contrôle les sommes des lignes et des groupes fiscaux puis imprime le rendu via Bluetooth classique ESC/POS. Les fichiers CSV de panier sont lus localement. Aucun téléversement libre de fichiers vers le serveur n’est effectué.

@@ -71,3 +71,56 @@ test('mobile sale uses server catalogue price, requires a cash session and retur
  assert.equal(captured.opts.requireCash,true);assert.equal(captured.body.items[0].prixUnitaire,500);assert.equal(captured.body.total,1000);assert.equal(captured.body.skipCertification,false);assert.equal(captured.body.operateurId,undefined);
  assert.equal((await res.json()).vente.statut,'terminee');
 });
+test('gestion requires an administrator before reading or writing',async()=>{
+ const r=router({}, {'@/lib/session':{requireUser:async admin=>{assert.equal(admin,true);throw Error('ADMIN_REQUIRED')}}});
+ for(const path of ['gestion/ventes','gestion/situation','gestion/equipe','gestion/ventes/v/document'])
+   assert.equal((await request(r,path)).status,403);
+ assert.equal((await request(r,'gestion/equipe/u2','POST',{actif:false})).status,403);
+});
+test('offline checkout binds the fiscal snapshot, cash and each product to the replay key',()=>{
+ const b={...fixture,cashId:'cash1',fiscalRevision:'a'.repeat(64),items:[{...fixture.items[0],revision:'b'.repeat(64)}]};
+ assert.deepEqual(validation.saleInput(b),b);
+ for(const change of [{cashId:''},{items:fixture.items},{fiscalRevision:'incorrect'}])
+   assert.throws(()=>validation.saleInput({...b,...change}),e=>e.status===400);
+});
+test('management can read a team sale but cannot impersonate a cashier',async()=>{
+ const r=router({vente:{findUnique:async()=>({operateurId:'other',id:'v'})}}, {'@/lib/session':{requireUser:async()=>({role:'admin'})}});
+ assert.equal((await (await request(r,'gestion/ventes/v')).json()).vente.operateurId,'other');
+ assert.equal((await request(r,'gestion/ventes','POST',fixture)).status,404);
+ assert.equal((await request(r,'gestion/caisse','POST',{action:'ouvrir'})).status,404);
+});
+test('sync transmits the whole sellable catalogue with safe, stable pricing revisions',async()=>{
+ const crypto=require('node:crypto');
+ const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
+ const pack={id:'box',nom:'Boîte',actif:true,facteur:10,prixVente:4800};
+ const product={id:'med-1',nom:'Article',prix:500,groupeTaxation:'B',conditionnements:[pack],lots:[
+  {dateExpiration:new Date('2099-02-01'),quantite:4,quantiteReservee:1,statut:'disponible'},
+  {dateExpiration:new Date('2099-02-01'),quantite:5,quantiteReservee:0,statut:'bloque'},
+  {dateExpiration:new Date('2000-02-01'),quantite:7,quantiteReservee:0,statut:'disponible'}]};
+ const db={configurationESECeF:{findFirst:async({select})=>{
+  assert.equal(select.token,undefined);return {id:'conf',nim:'device',modePrix:'TTC',catalogueFiscal:{taxes:{b:19},secret:'private'}};
+ }},medicament:{findMany:async()=>[product]}};
+ const deps={'@/lib/prisma':{prisma:db},'@/lib/stampDutyConfig':{getStampDutyConfig:async()=>({amount:0,threshold:5000})},
+  '@/lib/stock-ledger':load('src/lib/stock-ledger.ts'),'./auth':{digest},'./validation':validation};
+ const sync=load('src/lib/mobile/sync.ts',k=>deps[k]||require(k));
+ const snapshot=await sync.snapshot();
+ assert.equal(JSON.stringify(snapshot).includes('private'),false);
+ assert.equal(snapshot.products[0].stock.disponible,4);
+ assert.deepEqual(snapshot.products[0].batches,[{qty:4,until:'2099-02-01'}]);
+ assert.notEqual(sync.version({...product,conditionnements:[{...pack,facteur:20}]}),snapshot.products[0].revision);
+ assert.notEqual(sync.version({...product,prix:600}),snapshot.products[0].revision);
+ const r=router({...db,vente:{findUnique:async()=>null}},{'@/lib/mobile/sync':sync});
+ const res=await request(r,'ventes','POST',{...fixture,cashId:'c1',fiscalRevision:snapshot.fiscal.revision,items:[{...fixture.items[0],revision:'0'.repeat(64)}]});
+ assert.equal(res.status,409);assert.equal((await res.json()).error.code,'CATALOG_CHANGED');
+});
+test('management nets credits per operator without attributing their cash to the administrator',async()=>{
+ const db={$transaction:async fn=>fn(db),vente:{groupBy:async({by,where})=>{
+  assert.equal(where.operateurId,undefined);
+  const data={operateurId:'b',vendeur:'B',_count:{_all:1}};
+  return by.includes('typeFacture')?[{...data,typeFacture:'FV',_sum:{total:1300}},{...data,typeFacture:'FA',_sum:{total:200}}]:[];
+ }},encaissement:{groupBy:async()=>[]}};
+ const r=router(db,{'@/lib/session':{requireUser:async()=>({role:'admin'})}});
+ const result=await (await request(r,'gestion/situation')).json();
+ assert.equal(result.ventesCertifiees.total,1100);
+ assert.deepEqual(result.parAgent,[{id:'b',nom:'B',nombre:2,net:1100}]);
+});
