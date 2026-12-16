@@ -1,0 +1,339 @@
+[
+  {
+    "typeFacture": "FV",
+    "pharmacieName": "Pharmacie du centre",
+    "raisonSociale": "PHARMACIE DÉMO",
+    "nif": "DEMO",
+    "rccm": "NE-DEMO",
+    "adresse": "Niamey",
+    "telephone": "00 00 00 00",
+    "email": "pharmacie@example.org",
+    "isf": "DEMO-01",
+    "operateur": "Pharmacie du centre",
+    "caissier": "Aïcha Maïga",
+    "modePrix": "ht",
+    "numeroFacture": "DEMO/2026/05",
+    "items": [
+      {
+        "nom": "Article taxable au taux de 10 %",
+        "quantite": 2.5,
+        "prixUnitaire": 1100,
+        "montant": 2750,
+        "groupeTaxation": "C"
+      },
+      {
+        "nom": "Article exonéré",
+        "quantite": 3.25,
+        "prixUnitaire": 800,
+        "montant": 2600,
+        "groupeTaxation": "A"
+      }
+    ],
+    "totauxParGroupe": {
+      "C": {
+        "totalHT": 2750,
+        "totalTVA": 275,
+        "tauxTVA": 10
+      },
+      "A": {
+        "totalHT": 2600,
+        "totalTVA": 0,
+        "tauxTVA": 0
+      }
+    },
+    "totalTVA": 275,
+    "totalTTC": 5625,
+    "montantEnLettres": "cinq mille six cent vingt-cinq",
+    "paiements": [
+      {
+        "type": "ESPECES",
+        "montant": 5625
+      }
+    ],
+    "securityElements": {
+      "dateHeure": "16/12/2026 11:08:23",
+      "codeSECeFDGI": "TEST-FACT-URES-DEMO-DEMO-DEMO",
+      "nim": "DEMO-1",
+      "compteurs": "1/1 FV",
+      "qrCodeData": "F;DEMO-1;TESTFACTURESDEMODEMODEMO;0000000000000;20261216110823"
+    }
+  },
+  {
+    "typeFacture": "FV",
+    "pharmacieName": "Pharmacie du centre",
+    "raisonSociale": "PHARMACIE DÉMO",
+    "nif": "DEMO",
+    "rccm": "NE-DEMO",
+    "adresse": "Niamey",
+    "telephone": "00 00 00 00",
+    "email": "pharmacie@example.org",
+    "isf": "DEMO-01",
+    "operateur": "Pharmacie du centre",
+    "caissier": "Aïcha Maïga",
+    "modePrix": "ttc",
+    "numeroFacture": "DEMO/2026/26",
+    "items": [
+      {
+        "nom": "Paracétamol 500 mg comprimé",
+        "quantite": 1,
+        "prixUnitaire": 800,
+        "montant": 800,
+        "groupeTaxation": "A"
+      },
+      {
+        "nom": "Gel hydroalcoolique 250 ml",
+        "quantite": 1,
+        "prixUnitaire": 1190,
+        "montant": 1190,
+        "groupeTaxation": "B"
+      },
+      {
+        "nom": "Droit de timbre fiscale",
+        "quantite": 1,
+        "prixUnitaire": 200,
+        "montant": 200,
+        "groupeTaxation": "L"
+      }
+    ],
+    "totauxParGroupe": {
+      "A": {
+        "totalHT": 800,
+        "totalTVA": 0,
+        "tauxTVA": 0
+      },
+      "B": {
+        "totalHT": 1000,
+        "totalTVA": 190,
+        "tauxTVA": 19
+      },
+      "L": {
+        "totalHT": 200,
+        "totalTVA": 0,
+        "tauxTVA": 0
+      }
+    },
+    "totalTVA": 190,
+    "totalTTC": 2190,
+    "montantEnLettres": "deux mille cent quatre-vingt-dix",
+    "paiements": [
+      {
+        "type": "ESPECES",
+        "montant": 2190
+      }
+    ],
+    "securityElements": {
+      "dateHeure": "16/12/2026 11:08:23",
+      "codeSECeFDGI": "TEST-FACT-URES-DEMO-DEMO-DEMO",
+      "nim": "DEMO-1",
+      "compteurs": "1/1 FV",
+      "qrCodeData": "F;DEMO-1;TESTFACTURESDEMODEMODEMO;0000000000000;20261216110823"
+    }
+  },
+  {
+    "typeFacture": "FA",
+    "pharmacieName": "Pharmacie du centre",
+    "raisonSociale": "PHARMACIE DÉMO",
+    "nif": "DEMO",
+    "rccm": "NE-DEMO",
+    "adresse": "Niamey",
+    "telephone": "00 00 00 00",
+    "email": "pharmacie@example.org",
+    "isf": "DEMO-01",
+    "operateur": "Pharmacie du centre",
+    "caissier": "Aïcha Maïga",
+    "modePrix": "ttc",
+    "numeroFacture": "DEMO/2026/07",
+    "items": [
+      {
+        "nom": "Article taxable au taux de 5 %",
+        "quantite": 2,
+        "prixUnitaire": 1050,
+        "montant": 2100,
+        "groupeTaxation": "D"
+      },
+      {
+        "nom": "Article exonéré",
+        "quantite": 3,
+        "prixUnitaire": 800,
+        "montant": 2400,
+        "groupeTaxation": "A"
+      }
+    ],
+    "totauxParGroupe": {
+      "D": {
+        "totalHT": 2000,
+        "totalTVA": 100,
+        "tauxTVA": 5
+      },
+      "A": {
+        "totalHT": 2400,
+        "totalTVA": 0,
+        "tauxTVA": 0
+      }
+    },
+    "totalTVA": 100,
+    "totalTTC": 4500,
+    "montantEnLettres": "moins quatre mille cinq cents",
+    "paiements": [
+      {
+        "type": "ESPECES",
+        "montant": 4500
+      }
+    ],
+    "securityElements": {
+      "dateHeure": "16/12/2026 11:08:23",
+      "codeSECeFDGI": "TEST-FACT-URES-DEMO-DEMO-DEMO",
+      "nim": "DEMO-1",
+      "compteurs": "1/1 FA",
+      "qrCodeData": "F;DEMO-1;TESTFACTURESDEMODEMODEMO;0000000000000;20261216110823"
+    },
+    "referenceFactureOriginale": "DEMO-1-25",
+    "commentaires": [
+      "Annulation totale de la facture de vente"
+    ],
+    "client": {
+      "nom": "Pharmacie du Fleuve",
+      "nif": "1111"
+    }
+  },
+  {
+    "typeFacture": "FV",
+    "pharmacieName": "Pharmacie du centre",
+    "raisonSociale": "PHARMACIE DÉMO",
+    "nif": "DEMO",
+    "rccm": "NE-DEMO",
+    "adresse": "Niamey",
+    "telephone": "00 00 00 00",
+    "email": "pharmacie@example.org",
+    "isf": "DEMO-01",
+    "operateur": "Pharmacie du centre",
+    "caissier": "Aïcha Maïga",
+    "modePrix": "ht",
+    "numeroFacture": "DEMO/2026/25",
+    "items": [
+      {
+        "nom": "Article taxable au taux de 19 %",
+        "quantite": 2,
+        "prixUnitaire": 1071,
+        "montant": 2142,
+        "groupeTaxation": "B",
+        "prixOriginal": 1190,
+        "descriptionModification": "Remise 10%"
+      },
+      {
+        "nom": "Article taxable au taux de 10 %",
+        "quantite": 3,
+        "prixUnitaire": 1100,
+        "montant": 3300,
+        "groupeTaxation": "C"
+      },
+      {
+        "nom": "Article exonéré",
+        "quantite": 3,
+        "prixUnitaire": 700,
+        "montant": 2100,
+        "groupeTaxation": "A",
+        "prixOriginal": 800,
+        "descriptionModification": "Remise totale de 300 CFA"
+      }
+    ],
+    "totauxParGroupe": {
+      "B": {
+        "totalHT": 2142,
+        "totalTVA": 407,
+        "tauxTVA": 19
+      },
+      "C": {
+        "totalHT": 3300,
+        "totalTVA": 330,
+        "tauxTVA": 10
+      },
+      "A": {
+        "totalHT": 2100,
+        "totalTVA": 0,
+        "tauxTVA": 0
+      }
+    },
+    "totalTVA": 737,
+    "totalTTC": 8279,
+    "montantEnLettres": "huit mille deux cent soixante-dix-neuf",
+    "paiements": [
+      {
+        "type": "ESPECES",
+        "montant": 8279
+      }
+    ],
+    "securityElements": {
+      "dateHeure": "16/12/2026 11:08:23",
+      "codeSECeFDGI": "TEST-FACT-URES-DEMO-DEMO-DEMO",
+      "nim": "DEMO-1",
+      "compteurs": "1/1 FV",
+      "qrCodeData": "F;DEMO-1;TESTFACTURESDEMODEMODEMO;0000000000000;20261216110823"
+    }
+  },
+  {
+    "typeFacture": "FV",
+    "pharmacieName": "Pharmacie du centre",
+    "raisonSociale": "PHARMACIE DÉMO",
+    "nif": "DEMO",
+    "rccm": "NE-DEMO",
+    "adresse": "Niamey",
+    "telephone": "00 00 00 00",
+    "email": "pharmacie@example.org",
+    "isf": "DEMO-01",
+    "operateur": "Pharmacie du centre",
+    "caissier": "Aïcha Maïga",
+    "modePrix": "ttc",
+    "numeroFacture": "DEMO/2026/10",
+    "items": [
+      {
+        "nom": "Gel hydroalcoolique 250 ml",
+        "quantite": 2,
+        "prixUnitaire": 1190,
+        "montant": 2380,
+        "groupeTaxation": "B"
+      },
+      {
+        "nom": "Paracétamol 500 mg comprimé",
+        "quantite": 3,
+        "prixUnitaire": 800,
+        "montant": 2400,
+        "groupeTaxation": "A"
+      }
+    ],
+    "totauxParGroupe": {
+      "B": {
+        "totalHT": 2000,
+        "totalTVA": 380,
+        "tauxTVA": 19
+      },
+      "A": {
+        "totalHT": 2400,
+        "totalTVA": 0,
+        "tauxTVA": 0
+      }
+    },
+    "totalTVA": 380,
+    "totalTTC": 4876,
+    "montantEnLettres": "quatre mille huit cent soixante-seize",
+    "paiements": [
+      {
+        "type": "ESPECES",
+        "montant": 4876
+      }
+    ],
+    "securityElements": {
+      "dateHeure": "16/12/2026 11:08:23",
+      "codeSECeFDGI": "TEST-FACT-URES-DEMO-DEMO-DEMO",
+      "nim": "DEMO-1",
+      "compteurs": "1/1 FV",
+      "qrCodeData": "F;DEMO-1;TESTFACTURESDEMODEMODEMO;0000000000000;20261216110823"
+    },
+    "isbTotal": 96,
+    "isbTaux": "A",
+    "client": {
+      "nom": "Pharmacie du Fleuve",
+      "nif": "1111"
+    }
+  }
+]

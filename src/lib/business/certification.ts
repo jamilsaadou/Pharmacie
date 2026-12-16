@@ -370,6 +370,7 @@ export async function certifyVente(
     mode: config.modePrix.toLowerCase() as 'ttc' | 'ht',
     isf: creditOrigin?.isf || config.isf,
     type: apiInvoiceType,
+    ...(isFactureAvoir && creditOrigin?.motif ? {cmta:creditOrigin.motif} : {}),
     items,
     client: clientDto,
     operator: {

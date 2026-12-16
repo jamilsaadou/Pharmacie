@@ -378,7 +378,7 @@ export const FacturationManagement = () => {
 
       if (securityElements) {
         setTimeout(() => {
-          handlePrintFacture(newSale, 'FV');
+          handlePrintFacture(newSale);
           clearCart();
           setIsCheckoutOpen(false);
         }, 2000);
@@ -504,7 +504,7 @@ export const FacturationManagement = () => {
             totauxParGroupe,
             factureReference: referenceOriginale
           };
-          handlePrintFacture(faVente as Vente, 'FA');
+          handlePrintFacture(faVente as Vente);
         }, 2000);
       } else {
         let errorMessage = 'Erreur lors de la certification.';
@@ -532,117 +532,9 @@ export const FacturationManagement = () => {
   };
 
   // Print invoice
-  const handlePrintFacture = async (vente: Vente, typeFacture: 'FV' | 'FA') => {
-    try {
-      const configResponse = await fetch('/api/esecef/config');
-      if (!configResponse.ok) {
-        alert('Configuration e-SECeF manquante.');
-        return;
-      }
-
-      const config = await configResponse.json();
-      const securityElements = (vente as any).securityElements;
-      const totauxParGroupe = (vente as any).totauxParGroupe;
-
-      if (!securityElements) {
-        alert('Elements de securite manquants.');
-        return;
-      }
-
-      const { printCertifiedInvoice } = await import('@/utils/printCertifiedInvoice');
-
-      const now = new Date();
-      const threshold = parseStampNumber(timbreSeuil, DEFAULT_STAMP_THRESHOLD);
-      const baseTotal = vente.items.reduce((sum, item) => sum + item.sousTotal, 0);
-      const stampAmount = computeStampDuty(baseTotal, threshold, parseStampNumber(timbreMontant, DEFAULT_STAMP_AMOUNT));
-      const expectedTotal = baseTotal + stampAmount;
-      const totalTTC = Math.abs(vente.total - expectedTotal) < 0.01 ? vente.total : expectedTotal;
-
-      // Pour les factures d'avoir (FA), les montants sont négatifs
-      const isFactureAvoir = typeFacture === 'FA';
-      const multiplier = isFactureAvoir ? -1 : 1;
-
-      const factureData = {
-        pharmacieName: "Pharmacie Garkuwa",
-        nif: config.nif,
-        rccm: "RC/XXX-XXX",
-        adresse: "Niamey, Niger",
-        telephone: "+227 XX XX XX XX",
-        email: "contact@garkuwa.ne",
-
-        typeFacture,
-        numeroFacture: vente.numeroFacture,
-        isCopie: false,
-        isAnnulee: false,
-        referenceFactureOriginale: (vente as any).factureReference,
-
-        dateEtablissement: securityElements.dateHeure
-          ? new Date(securityElements.dateHeure).toLocaleDateString('fr-FR')
-          : now.toLocaleDateString('fr-FR'),
-        heureEtablissement: securityElements.dateHeure
-          ? new Date(securityElements.dateHeure).toLocaleTimeString('fr-FR')
-          : now.toLocaleTimeString('fr-FR'),
-
-        caissier: vente.vendeur?.trim() || undefined,
-        operateur: vente.vendeur || 'Vendeur',
-        isf: config.isf || 'PHARMA-APP-001',
-
-        client: vente.client ? {
-          nif: vente.client.nif || undefined,
-          nom: `${vente.client.nom} ${vente.client.prenom}`,
-          adresse: vente.client.adresse,
-          contact: vente.client.telephone || vente.client.email
-        } : undefined,
-
-        items: [
-          ...vente.items.map(item => ({
-          nom: item.medicament?.nom || 'Article',
-          code: item.medicament?.id,
-          quantite: item.quantite * multiplier, // Quantité négative pour FA
-          prixUnitaire: item.prixUnitaire, // Prix unitaire reste positif
-          montant: item.sousTotal * multiplier, // Montant négatif pour FA
-          groupeTaxation: (item as any).groupeTaxation || (item.medicament as any)?.groupeTaxation || 'B',
-          prixOriginal: item.remise > 0 ? item.prixUnitaire / (1 - item.remise / 100) : undefined,
-          descriptionModification: item.remise > 0 ? `Remise ${item.remise}%` : undefined
-        })),
-          ...(stampAmount > 0 ? [{
-            nom: 'Frais de timbre',
-            code: 'TIMBRE',
-            quantite: 1 * multiplier,
-            prixUnitaire: stampAmount,
-            montant: stampAmount * multiplier,
-            groupeTaxation: 'A',
-          }] : [])
-        ],
-
-        totauxParGroupe: totauxParGroupe || {
-          'B': {
-            totalHT: (vente.sousTotal / 1.19) * multiplier,
-            totalTVA: vente.tva * multiplier,
-            tauxTVA: 19
-          }
-        },
-
-        totalTVA: vente.tva * multiplier,
-        totalTTC: totalTTC * multiplier,
-
-        paiements: [{
-          type: vente.methodePaiement === 'especes' ? 'ESPECES' :
-                vente.methodePaiement === 'carte' ? 'CARTEBANCAIRE' :
-                vente.methodePaiement === 'cheque' ? 'CHEQUES' :
-                'VIREMENT',
-          montant: totalTTC * multiplier
-        }],
-
-        securityElements: securityElements
-      };
-
-      printCertifiedInvoice(factureData);
-
-    } catch (error) {
-      console.error('Erreur lors de l\'impression de la facture:', error);
-      alert('Erreur lors de l\'impression de la facture.');
-    }
+  const handlePrintFacture = async (vente: Vente) => {
+    const { printStoredCertifiedInvoice } = await import('@/utils/printCertifiedInvoice');
+    await printStoredCertifiedInvoice(vente.id);
   };
 
   return (

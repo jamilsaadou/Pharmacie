@@ -101,6 +101,7 @@ interface CertifiedInvoiceData {
   
   // SECTION 2.20 - Commentaires (optionnels, max 8 lignes)
   commentaires?: string[];
+  motifAvoir?: string | null;
 
   // Largeur papier (mm) pour imprimante thermique (ex: 58 ou 80)
   paperWidthMm?: number;
@@ -109,7 +110,7 @@ interface CertifiedInvoiceData {
 const labels: Record<string,string> = { FV:'FACTURE DE VENTE', FA:"FACTURE D’AVOIR", FT:"FACTURE D’ACOMPTE OU D’AVANCE", EV:"FACTURE DE VENTE À L’EXPORTATION", EA:"FACTURE D’AVOIR À L’EXPORTATION", ET:"FACTURE D’ACOMPTE À L’EXPORTATION", CV:'FACTURE DE VENTE', CA:"FACTURE D’AVOIR", CT:"FACTURE D’ACOMPTE OU D’AVANCE", EC:"FACTURE DE VENTE À L’EXPORTATION", ER:"FACTURE D’AVOIR À L’EXPORTATION", EK:"FACTURE D’ACOMPTE À L’EXPORTATION" };
 const escapeHtml=(v: unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const quantity=(v:number)=>(v<0?'- ':'')+Math.abs(v).toLocaleString('fr-FR',{maximumFractionDigits:3}).replace(/[\u00a0\u202f]/g,' ');
-const amount=(v:number)=>{ const n=Math.round(v); return (n<0?'- ':'')+Math.abs(n).toLocaleString('fr-FR').replace(/[\u00a0\u202f ]/g,'.'); };
+const amount=(v:number)=>{ const n=Math.round(v); return (n<0?'-':'')+Math.abs(n).toLocaleString('fr-FR').replace(/[\u00a0\u202f ]/g,'.'); };
 export function assertCertifiedAmounts(data: CertifiedInvoiceData) {
   // Historical documents with specific taxes keep their original fiscal treatment.
   if (data.taxeSpecifiqueTotal || data.items.some(i=>i.taxeSpecifique)) return;
@@ -132,40 +133,85 @@ export async function buildCertifiedInvoiceHtml(data: CertifiedInvoiceData): Pro
   const signed=(v:number)=>avoir?-Math.abs(v):v;
   const reference=data.referenceFactureOriginale || (data as any).referenceFacture;
   if(avoir&&!reference) throw new Error('La référence de la facture d’origine est obligatoire pour imprimer un avoir.');
-  const qr=await QRCode.toString(security.qrCodeData,{type:'svg',errorCorrectionLevel:'M',margin:1});
+  const qr=await QRCode.toString(security.qrCodeData,{type:'svg',errorCorrectionLevel:'M',margin:4});
   const thermal=!!data.paperWidthMm&&data.paperWidthMm<=80;
   const duplicate=data.isCopie||['CV','CA','CT','EC','ER','EK'].includes(data.typeFacture);
-  const lineItems=data.items.map((item,index)=>`<tr><td class="center">${index+1}</td><td>${escapeHtml(item.nom)} [${escapeHtml(item.groupeTaxation==='A'?'A-EX':item.groupeTaxation)}]${item.taxeSpecifique?`<small>T.S. : ${amount(item.taxeSpecifique)} FCFA${item.taxeSpecifiqueDesc?` (${escapeHtml(item.taxeSpecifiqueDesc)} / unité)`:``}</small>`:''}${item.descriptionModification?`<small>${escapeHtml(item.descriptionModification)}${item.prixOriginal!==undefined?` · Prix initial : ${amount(item.prixOriginal)}`:``}</small>`:''}${item.isbMontant?`<small>ISB ${escapeHtml(item.isbGroupe)} : ${amount(signed(item.isbMontant))}</small>`:''}</td><td class="number">${amount(signed(Math.abs(item.prixUnitaire)))}</td><td class="number">${quantity(Math.abs(item.quantite))}</td><td class="number">${amount(signed(Math.abs(item.montant)))}</td></tr>`).join('');
-  const totals=Object.entries(data.totauxParGroupe).map(([group,t])=>`<div><span>Total H.T. [${escapeHtml(group)}] ${t.tauxTVA}%</span><span>${amount(signed(Math.abs(t.totalHT)))}</span></div>${t.totalTS?`<div><span>Total T.S. [${escapeHtml(group)}]</span><span>${amount(signed(t.totalTS))}</span></div>`:''}<div><span>Total TVA [${escapeHtml(group)}] ${t.tauxTVA}%</span><span>${amount(signed(Math.abs(t.totalTVA)))}</span></div>`).join('');
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${escapeHtml(labels[data.typeFacture]||data.typeFacture)} — ${escapeHtml(data.numeroFacture)}</title><style>
-*{box-sizing:border-box}
-body{font-family:Arial,Helvetica,sans-serif;color:#202020;background:#f3f3f3;font-size:12px;margin:0;line-height:1.35}
-.invoice{max-width:190mm;margin:8mm auto;padding:8mm;background:#fff}
-.test-marker{border:1px solid #aaa;background:#fff;color:#444;text-align:center;padding:5px 8px;margin-bottom:16px;font-size:10px;font-weight:600;letter-spacing:.7px}
-.top{display:grid;grid-template-columns:minmax(0,1fr) 40%;gap:24px;padding:0 0 16px;border-bottom:1px solid #aaa}
-.issuer h1{font-size:21px;line-height:1.15;letter-spacing:-.4px;margin:0 0 7px;color:#111}
-.issuer p{margin:2px 0;font-size:11px;overflow-wrap:anywhere}.issuer .shop{font-weight:600;margin-bottom:7px}
-.client{align-self:start;border-left:1px solid #bbb;padding:2px 0 2px 16px;min-width:0}
-.client h2{margin:0 0 9px;font-size:10px;letter-spacing:1.4px;color:#444;font-weight:600}
-.client dl{display:grid;grid-template-columns:27% minmax(0,1fr);gap:4px 7px;margin:0;font-size:11px}.client dt{color:#555}.client dd{margin:0;overflow-wrap:anywhere}
-.title{margin:18px 0 16px}.title h2{font-size:24px;letter-spacing:-.5px;line-height:1.15;margin:0 0 7px;font-weight:600;color:#111}.title p{font-size:11px;margin:3px 0;overflow-wrap:anywhere}.title .reference{font-size:11px;font-weight:600;margin-top:7px}
-table{border-collapse:collapse;width:100%;font-size:12px;table-layout:fixed}th:nth-child(1){width:5%}th:nth-child(2){width:39%}th:nth-child(3){width:23%}th:nth-child(4){width:11%}th:nth-child(5){width:22%}
-thead{display:table-header-group}th{background:#fff;color:#222;text-align:left;font-size:10px;font-weight:600;padding:9px 6px;border-top:1px solid #777;border-bottom:1px solid #777}th:nth-child(n+3){text-align:right}
-td{padding:9px 6px;border-bottom:1px solid #ddd;vertical-align:top;overflow-wrap:anywhere}tr{break-inside:avoid}td small{display:block;font-size:10px;color:#444;margin-top:3px;line-height:1.3}
-.number{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.center{text-align:center}
-.summary{display:grid;grid-template-columns:minmax(0,1fr) 49%;gap:24px;margin-top:16px;break-inside:avoid}.left-summary{display:flex;flex-direction:column;align-items:flex-start;gap:7px;font-size:11px;color:#444}
-.totals>div{display:flex;justify-content:space-between;gap:12px;margin:4px 0;font-size:11px;line-height:1.25}.totals>div>span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
-.grand{display:flex;justify-content:space-between;align-items:baseline;gap:12px;background:#fff;color:#111;border-top:1px solid #555;border-bottom:1px solid #aaa;margin-top:12px;padding:10px 0;font-size:26px;line-height:1.15;white-space:nowrap}.grand span:first-child{font-size:12px;font-weight:600}.grand span:last-child{font-weight:600;font-variant-numeric:tabular-nums}
-.words{font-size:11px;color:#444;margin:16px 0;line-height:1.4}
-.security{margin-top:18px;padding-top:12px;border-top:1px solid #aaa;break-inside:avoid}.security-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 10px;font-size:10px;color:#444}.security-heading em{font-style:normal;letter-spacing:.6px;font-weight:600}.security-heading strong{font-weight:normal;white-space:nowrap}
-.security-box{display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;gap:18px;padding:0;background:#fff}.qr{background:#fff;padding:0}.qr svg{display:block;width:104px;height:104px}
-.security-values{font-size:10px;color:#444;min-width:0}.security-values>strong{display:block;margin:4px 0 9px;font-size:13px;letter-spacing:.2px;color:#111;overflow-wrap:anywhere}.security-values dl{display:grid;grid-template-columns:32% minmax(0,1fr);gap:4px 8px;text-align:left;line-height:1.3;margin:0}.security-values dd{margin:0;font-weight:600;overflow-wrap:anywhere}
-.cashier{display:block;color:#111;font-size:12px;overflow-wrap:anywhere;margin-top:6px;break-inside:avoid}.comments{font-size:11px;line-height:1.4;margin-top:12px;break-inside:avoid}.document-footer{text-align:center;color:#555;font-size:9px;padding-top:12px;margin-top:12px}
-.actions{display:flex;gap:10px;justify-content:center;padding:20px}.actions button{padding:12px 20px;border:1px solid #777;background:#fff;color:#222;font-weight:600;font-size:13px;cursor:pointer}
-@page{size:${thermal?`${data.paperWidthMm}mm auto`:'A4'};margin:${thermal?'3mm':'12mm 15mm'}}
-@media print{body{background:#fff;print-color-adjust:exact;-webkit-print-color-adjust:exact}.invoice{margin:0;padding:0;width:100%;max-width:none}.actions{display:none}}
-  ${thermal?`.invoice{max-width:${data.paperWidthMm}mm;margin:4mm auto;padding:0;font-size:10px;border-radius:0;box-shadow:none}table{table-layout:auto}.top{background:white;border:0}.client{padding:5px}.grand{padding:10px;color:black;background:white}.security-box{border-radius:0}.qr{padding:0}.document-footer{font-size:8px}.top,.summary{display:block;padding:0}.issuer h1{font-size:14px}.issuer p{font-size:10px}.client{margin-top:12px}.title h2{font-size:14px}.title p{font-size:11px}table{font-size:9px}th,td{padding:2px}td.number{white-space:normal}.grand{font-size:16px;letter-spacing:0;padding:0}.words{font-size:10px;margin:15px 0}.security-heading{display:block;padding:0;font-size:10px}.security-box{display:block;padding:6px}.security-values{font-size:9px}.security-values>strong{font-size:10px}.qr svg{width:80px;height:80px}.client dl{padding:5px;font-size:10px}`:''}
-  </style></head><body><article class="invoice">${data.environnement === 'test' ? '<div class="test-marker">DOCUMENT DE TEST</div>' : ''}<div class="top"><section class="issuer"><h1>${escapeHtml(data.raisonSociale||data.pharmacieName)}</h1><p class="shop">Point de vente : ${escapeHtml(data.pharmacieName)}</p><p>NIF : ${escapeHtml(data.nif)}</p>${data.rccm?`<p>RCCM : ${escapeHtml(data.rccm)}</p>`:''}${data.boitePostale?`<p>${escapeHtml(data.boitePostale)}</p>`:''}<p>${escapeHtml(data.adresse)}</p><p>${escapeHtml(data.telephone)}</p><p>${escapeHtml(data.email)}</p></section><section class="client"><h2>CLIENT</h2><dl><dt>Nom</dt><dd>${escapeHtml(data.client?.nom||'Client anonyme')}</dd><dt>NIF</dt><dd>${escapeHtml(data.client?.nif)}</dd><dt>Adresse</dt><dd>${escapeHtml(data.client?.adresse)}</dd><dt>Contact</dt><dd>${escapeHtml(data.client?.contact)}</dd></dl></section></div><div class="title"><h2>${data.isAnnulee?'ANNULÉE ':''}${duplicate?'DUPLICATA ':''}${escapeHtml(labels[data.typeFacture]||data.typeFacture)}</h2><p>Facture # ${escapeHtml(data.numeroFacture)}</p><p>Établie le ${escapeHtml(data.dateEtablissement || security.dateHeure)}</p>${reference?`<p class="reference">Reference de facture SECeF : ${escapeHtml(reference)}</p>`:''}</div><table><thead><tr><th>#</th><th>Designation</th><th>Prix unitaire (${data.modePrix?.toLowerCase()==='ht'?'HT':'TTC'})</th><th>Quantité</th><th>Montant (${data.modePrix?.toLowerCase()==='ht'?'HT':'TTC'})</th></tr></thead><tbody>${lineItems}</tbody></table><div class="summary"><div class="left-summary"><span>Nombre d’articles : ${data.items.length}</span><span>Mode de paiement : ${escapeHtml(data.paiements.map(p=>p.type).join(' / '))}</span></div><div><div class="totals">${totals}<div><span>TOTAL HORS TAXE</span><span>${amount(signed(Object.values(data.totauxParGroupe).reduce((sum,t)=>sum+Math.abs(t.totalHT),0)))}</span></div><div><span>TOTAL TVA</span><span>${amount(signed(Math.abs(data.totalTVA)))}</span></div>${data.taxeSpecifiqueTotal?`<div><span>TAXE SPÉCIFIQUE</span><span>${amount(signed(data.taxeSpecifiqueTotal))}</span></div>`:''}${data.isbTotal?`<div><span>SOUS-TOTAL TTC HORS ISB</span><span>${amount(signed(Math.abs(data.totalTTC)-Math.abs(data.isbTotal)))}</span></div><div><span>PRÉCOMPTE ISB ${escapeHtml(data.isbTaux)} ${data.isbTaux==='A'?'2%':data.isbTaux==='B'?'5%':''}</span><span>${amount(signed(data.isbTotal))}</span></div>`:''}</div><div class="grand"><span>Total TTC:</span><span>${amount(signed(Math.abs(data.totalTTC)))}</span></div></div></div><p class="words">Arrêtée la présente facture à la somme de ${escapeHtml(invoiceAmountInCfaWords(data.totalTTC, data.typeFacture))} TTC.</p><section class="security"><div class="security-heading"><em>ÉLÉMENTS DE SÉCURITÉ · FACTURE CERTIFIÉE</em><strong>ISF: ${escapeHtml(data.isf)}</strong></div><div class="security-box"><div class="qr">${qr}</div><div class="security-values">Code SECeF/DGI<strong>${escapeHtml(security.codeSECeFDGI)}</strong><dl><dt>SECeF NIM:</dt><dd>${escapeHtml(security.nim)}</dd><dt>SECeF Compteurs:</dt><dd>${escapeHtml(security.compteurs)}</dd><dt>SECeF date et heure:</dt><dd>${escapeHtml(security.dateHeure)}</dd></dl></div></div></section>${data.commentaires?.length?`<section class="comments">${data.commentaires.slice(0,8).map(c=>`<div>${escapeHtml(c)}</div>`).join('')}</section>`:''}<footer class="document-footer">Document établi électroniquement · Montants en FCFA${data.caissier?.trim()?`<strong class="cashier">Caissier : ${escapeHtml(data.caissier.trim())}</strong>`:''}</footer></article><div class="actions"><button onclick="window.print()">Imprimer / Enregistrer en PDF</button><button onclick="window.close()">Fermer</button></div></body></html>`;
+  const mode=data.modePrix?.toUpperCase()==='HT'?'HT':'TTC';
+  const e=escapeHtml;
+  const date=security.dateHeure;
+  const time=date.match(/\d{2}:\d{2}:\d{2}/)?.[0];
+  if (!time) throw new Error('Heure SECeF absente du document certifié.');
+  const notes=(data.commentaires||[]).filter(Boolean).slice(0,8);
+  const reason=avoir ? (data.motifAvoir===undefined ? notes[0] : data.motifAvoir) : undefined;
+  const row=(label:string,value:number,style='')=>`<div class="${style}"><span>${e(label)}</span><b>${amount(signed(value))}</b></div>`;
+  const totals=Object.entries(data.totauxParGroupe).map(([group,g])=>{
+    if(group==='A'&&!g.totalTVA&&!g.totalTS)return row('EXONERES',g.totalHT);
+    if(group==='L'&&!g.totalTVA&&!g.totalTS)return row('TIMBRE[L]',g.totalHT);
+    return row(`Total H.T. [${group}] ${g.tauxTVA}%`,g.totalHT)+
+      (g.totalTS?row(`Total T.S. [${group}]`,g.totalTS):'')+
+      row(`Total TVA [${group}] ${g.tauxTVA}%`,g.totalTVA);
+  }).join('');
+  const items=data.items.map(i=>`<tr><td>${e(i.nom)} (${e(i.groupeTaxation==='A'?'A-EX':i.groupeTaxation)})
+  ${i.descriptionModification||i.prixOriginal!=null?`<small>${e(i.descriptionModification)}${i.prixOriginal!=null?' · Prix initial : '+amount(i.prixOriginal)+' FCFA':''}</small>`:''}
+  ${i.taxeSpecifique?`<small>T.S. : ${amount(signed(i.taxeSpecifique))} FCFA ${e(i.taxeSpecifiqueDesc)}</small>`:''}
+  ${i.isbMontant?`<small>ISB ${e(i.isbGroupe)} : ${amount(signed(i.isbMontant))}</small>`:''}</td>
+  <td>${quantity(Math.abs(i.quantite))}</td><td>${amount(signed(i.prixUnitaire))}</td><td>${amount(signed(i.montant))}</td></tr>`).join('');
+  const detail=(key:string,value?:string|null)=>value?`<div>${key}${e(value)}</div>`:'';
+  const client=data.client;
+  const isbLabel=data.isbTaux==='A'?' 2%':data.isbTaux==='B'?' 5%':'';
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${e(labels[data.typeFacture]||data.typeFacture)} — ${e(data.numeroFacture)}</title><style>
+  *{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  body{margin:0;background:#eef2f5;font:14px/1.44 Arial,sans-serif;color:#17273b;overflow-wrap:anywhere}
+  article{margin:18px auto;padding:16mm;width:210mm;max-width:100%;background:white}
+  .top,.summary,.meta,.security,.totals>div,.payments>div,.end{display:flex;justify-content:space-between;gap:12px}
+  .top{padding-bottom:14px;border-bottom:1px solid #d5dfe8}
+  h1,h2,p{margin:0}h1{font-size:23px;line-height:1.18}h2{font-size:26px;color:#183949}
+  .shop{font-size:16px;margin:3px 0}.top aside{width:39%;text-align:right}
+  .client,.security{border:1px solid #ccd9e2;border-radius:7px;background:#f4f8fa;padding:15px}
+  .client{text-align:left;margin-top:16px;min-height:90px}.client h3{font-size:11px;margin:0 0 8px;color:#163b4b}
+  .title{padding:12px 0 16px;break-after:avoid}.meta{margin:3px 0}.meta span{white-space:nowrap}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{text-align:right;padding:8px 12px}th{background:#163747;color:white;font-size:13px}
+  th:first-child,td:first-child{text-align:left;width:48%}td{border-bottom:1px solid #cedae4}
+  td:last-child{font-weight:bold}td:not(:first-child){white-space:nowrap}
+  tr:nth-child(even){background:#f2f6f9}small{display:block;font-size:11px}
+  .summary{margin:12px 0 16px}.left{width:44%;display:flex;flex-direction:column;justify-content:space-between;gap:12px}
+  .totals{width:50%}.totals>div{padding:0 10px}.totals b,.payments b{font-weight:400;white-space:nowrap}
+  .totals .strong,.payments span,.totals .strong b{font-weight:bold}
+  .totals .grand{margin-top:7px;background:#153748;color:white;padding:8px 10px;border-radius:5px;align-items:center;font-weight:bold}
+  .grand b{font-size:21px;font-weight:bold}.payments{padding-bottom:10px}.words{margin:10px 0 16px}
+  .security{align-items:center;justify-content:start;gap:20px;padding:11px 14px;font-size:13px}
+  .security svg{width:113px;height:113px;display:block}.sec{flex:1;min-width:0}
+  .sec h3{font-size:13px;margin:0 0 6px}.sec strong{display:block;font-size:16px;margin:1px 0 5px}
+  .security,.summary,tr,.client,.words,footer{break-inside:avoid}
+  footer{font-size:11px;margin-top:6px}.cashier{display:block;text-align:center;font-size:13px}
+  .actions{text-align:center;padding:10px}.actions button{padding:12px;margin:5px}
+  @page{size:A4;margin:16mm}
+  @media print{body{background:white}article{margin:0;padding:0;width:auto}.actions{display:none}}
+  ${thermal?`@page{size:auto;margin:2mm}article{width:${data.paperWidthMm!<=58?48:72}mm;padding:0;margin:0 auto}body,table,th,.shop,.sec strong,.security,.sec h3,small,.client h3,.cashier{font-size:10px}
+  .top,.summary,.meta,.security,.end{display:block}.top aside,.totals,.left{width:auto;text-align:left}
+  .client,.security{margin:4px 0;padding:3px;min-height:0}.security svg{margin:auto}h1,h2,.grand b{font-size:13px}
+  th,td{padding:2px 0}th:first-child,td:first-child{width:100%;display:block}tr{display:grid;grid-template-columns:1fr 1fr 1fr}td:first-child,th:first-child{grid-column:1/-1}thead,tbody,table{display:block}
+  .meta span{white-space:normal;display:block}.totals>div,.totals .grand{padding:2px}.title,.top,.payments{padding:4px 0}.left{gap:3px}`:''}
+  </style></head><body><article>
+  ${data.environnement==='test'?'<div>DOCUMENT DE TEST</div>':''}
+  <div class="top"><section><h1>${e(data.raisonSociale||data.pharmacieName)}</h1>
+  <p class="shop"><b>Point de vente : ${e(data.pharmacieName)}</b></p>
+  ${detail('NIF : ',data.nif)}${detail('RCCM : ',data.rccm)}${detail('',data.boitePostale)}${detail('',data.adresse)}${detail('',data.telephone)}${detail('',data.email)}${detail('Opérateur : ',data.operateur)}</section>
+  <aside><b>ISF : ${e(data.isf)}</b><div class="client"><h3>CLIENT</h3><b>${e(client?.nom||'Client anonyme')}</b>
+  ${detail('NIF : ',client?.nif)}${detail('Adresse : ',client?.adresse)}${detail('Contact : ',client?.contact)}</div></aside></div>
+  <div class="title"><h2>${data.isAnnulee?'ANNULÉE ':''}${duplicate?'DUPLICATA ':''}${e(labels[data.typeFacture]||data.typeFacture)}</h2>
+  <div class="meta"><b>N° ${e(data.numeroFacture)}</b><span>Date : ${e(date)}</span></div>
+  ${reference?`<b>Référence de facture SECeF : ${e(reference)}</b>`:''}${detail('Motif de l’avoir : ',reason)}</div>
+  <table><thead><tr><th>Désignation</th><th>Quantité</th><th>P.U. ${mode}</th><th>Montant ${mode}</th></tr></thead><tbody>${items}</tbody></table>
+  <div class="summary"><div class="left"><span>Nombre d’articles : ${data.items.length}</span><div class="payments">${data.paiements.map(p=>row('Moyen de paiement : '+p.type.toUpperCase(),p.montant)).join('')}</div></div>
+  <div class="totals">${totals}${data.taxeSpecifiqueTotal?row('TAXE SPÉCIFIQUE',data.taxeSpecifiqueTotal):''}${row('TOTAL TVA',data.totalTVA,'strong')}${data.isbTotal?row('PRECOMPTE ISB ['+data.isbTaux+']'+isbLabel,data.isbTotal,'strong'):''}${row('TOTAL TTC',data.totalTTC,'grand')}</div></div>
+  <div class="words">Arrêtée la présente facture à la somme de ${e(invoiceAmountInCfaWords(data.totalTTC,data.typeFacture))} TTC.</div>
+  <section class="security"><div>${qr}</div><div class="sec"><h3>ÉLÉMENTS DE SÉCURITÉ</h3>Code SECeF/DGI<strong>${e(security.codeSECeFDGI)}</strong>
+  SECeF NIM : ${e(security.nim)}<div class="end"><span>SECeF Compteurs : ${e(security.compteurs)}</span><span>SECeF Heure : ${e(time)}</span></div></div></section>
+  ${notes.filter((v,i)=>i!==0||v!==reason).map(note=>detail('',note)).join('')}
+  <footer>Montants en FCFA${data.caissier?.trim()?`<strong class="cashier">Caissier : ${e(data.caissier.trim())}</strong>`:''}</footer></article>
+  <div class="actions"><button onclick="window.print()">Imprimer / Enregistrer en PDF</button><button onclick="window.close()">Fermer</button></div></body></html>`;
 }
 export async function printCertifiedInvoice(data: CertifiedInvoiceData) {
   const printWindow=window.open('','_blank');

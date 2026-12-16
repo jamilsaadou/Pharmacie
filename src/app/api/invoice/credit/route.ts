@@ -19,6 +19,7 @@ export async function GET(request:NextRequest){
 export async function POST(request:NextRequest){
  try{
   const user=await requireUser(false,'ventes');assertSalesAccess(user,'facture-avoir');const body=await request.json();
+  if(body.motif!=null && (typeof body.motif!=='string'||body.motif.length>50||/[\x00-\x1f]/.test(body.motif)))throw Error('Motif invalide.');
   if(!body.originalId||!Array.isArray(body.lines)||!body.lines.length||typeof body.returnToStock!=='boolean'||typeof body.requestKey!=='string'||!/^[-a-zA-Z0-9]{16,80}$/.test(body.requestKey))throw new Error('Facture d’origine, articles et choix de retour physique requis.');
   const result=await prisma.$transaction(async tx=>{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(742021)`;
@@ -38,7 +39,7 @@ export async function POST(request:NextRequest){
    const sale=await tx.vente.create({data:{operateurId:user.id,caisseId:cash?.id,numeroFacture,clientId:invoice.vente.clientId,sousTotal:selected.reduce((s:number,i:any)=>s+i.price*i.quantity,0),remise:0,remiseType:'PERCENT',remiseValeur:0,remiseMontant:0,tva,total,methodePaiement:invoice.vente.methodePaiement,statut:'en_cours',vendeur:`${user.prenom} ${user.nom}`,typeFacture:source.type==='EV'?'EA':'FA',factureReference:reference,retourStock:body.returnToStock}});
    for(const item of selected){const creditItem=await tx.itemVente.create({data:{venteId:sale.id,medicamentId:item.medicamentId,libelle:item.name,code:item.code,quantite:item.quantity,prixUnitaire:item.price,facteurStock:item.facteurStock,remise:0,sousTotal:item.price*item.quantity,groupeTaxation:item.taxGroup}});if(body.returnToStock&&item.originalItemId)await returnStock(tx,item.originalItemId,creditItem.id,item.quantity*item.facteurStock,user,sale.id);}
 
-   const origin={requestKey:body.requestKey,originalId:invoice.id,reference,mode:original.mode,isb:original.isb||null,nif:original.nif,isf:original.isf,client:original.client||null,issuer:original._issuer,lines:selected.map((i:any)=>({index:i.index,quantity:i.quantity,item:original.items[i.index]}))};
+   const origin={motif:body.motif?.trim()||undefined,requestKey:body.requestKey,originalId:invoice.id,reference,mode:original.mode,isb:original.isb||null,nif:original.nif,isf:original.isf,client:original.client||null,issuer:original._issuer,lines:selected.map((i:any)=>({index:i.index,quantity:i.quantity,item:original.items[i.index]}))};
    await tx.factureESECeF.create({data:{venteId:sale.id,numeroFacture:sale.numeroFacture,configurationId:invoice.configurationId,statut:'en_attente',requestData:JSON.stringify({_creditOrigin:origin}),tentatives:0}});
    return {venteId:sale.id,numeroFacture:sale.numeroFacture,total,reference};
   });return NextResponse.json(result,{status:201});

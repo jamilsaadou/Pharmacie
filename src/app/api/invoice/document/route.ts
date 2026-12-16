@@ -24,6 +24,7 @@ export async function GET(request: NextRequest) {
     }
     return NextResponse.json({
       environnement:issuer.environnement,pharmacieName:issuer.nomEtablissement,raisonSociale:issuer.raisonSociale,nif:record.nif,rccm:issuer.rccm,adresse:issuer.adresse,telephone:issuer.telephone,email:issuer.email,boitePostale:issuer.boitePostale,
+      motifAvoir:record.cmta || null,
       modePrix:record.mode.toLowerCase(),commentaires:['cmta','cmtb','cmtc','cmtd','cmte','cmtf','cmtg','cmth'].map(k=>record[k]).filter(Boolean),isf:record.isf,typeFacture:record.type,numeroFacture:facture.numeroFacture,isCopie:request.nextUrl.searchParams.get('copie')==='1',referenceFactureOriginale:record.reference,
       caissier:facture.vente?.vendeur?.trim() || undefined,
       operateur:record.operator.name,client:record.client?{nom:record.client.name,nif:record.client.nif,adresse:record.client.address,contact:record.client.contact}:undefined,
