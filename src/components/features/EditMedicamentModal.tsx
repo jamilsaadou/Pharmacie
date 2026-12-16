@@ -1,5 +1,6 @@
 'use client';
 
+import { ArticlePrice, useArticlePrice } from './ArticlePrice';
 import React, { useState, useEffect } from 'react';
 import { Upload, Package, Camera } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
@@ -19,6 +20,7 @@ interface EditMedicamentModalProps {
 export default function EditMedicamentModal({ isOpen, onClose, medicament }: EditMedicamentModalProps) {
   const { modifierMedicament } = usePharmacieData();
   const { fournisseurs, loading: loadingFournisseurs, error: erreurFournisseurs } = useFournisseurData();
+  const [submitError, setSubmitError] = useState('');
   const [loading, setLoading] = useState(false);
   const [photoPreview, setPhotoPreview] = useState<string>('');
   
@@ -38,6 +40,7 @@ export default function EditMedicamentModal({ isOpen, onClose, medicament }: Edi
     groupeTaxation: 'B',
   });
 
+  const price = useArticlePrice(formData.prix, formData.groupeTaxation);
   const [errors, setErrors] = useState<Partial<FormulaireMedicament>>({});
 
   const categories = [
@@ -58,6 +61,8 @@ export default function EditMedicamentModal({ isOpen, onClose, medicament }: Edi
   // Charger les données du médicament quand le modal s'ouvre
   useEffect(() => {
     if (medicament && isOpen) {
+      price.choose(null);
+      setSubmitError('');
       setFormData({
         nom: medicament.nom,
         description: medicament.description,
@@ -102,7 +107,8 @@ export default function EditMedicamentModal({ isOpen, onClose, medicament }: Edi
 
     if (!formData.nom.trim()) newErrors.nom = 'Le nom est requis';
     if (!formData.description.trim()) newErrors.description = 'La description est requise';
-    if (Number(formData.prix) <= 0) newErrors.prix = 'Le prix doit être supérieur à 0';
+    if (price.blocked || !Number.isSafeInteger(Number(formData.prix)) || !Number.isSafeInteger(price.stored) || price.stored <= 0)
+      newErrors.prix = 'Vérifiez le mode et saisissez un montant entier positif.';
     if (Number(formData.quantiteStock) < 0) newErrors.quantiteStock = 'La quantité ne peut pas être négative';
     if (Number(formData.seuilAlerte) < 0) newErrors.seuilAlerte = 'Le seuil d\'alerte ne peut pas être négatif';
     if (!formData.categorie) newErrors.categorie = 'La catégorie est requise';
@@ -123,7 +129,7 @@ export default function EditMedicamentModal({ isOpen, onClose, medicament }: Edi
       const modifications = {
         nom: formData.nom,
         description: formData.description,
-        prix: Number(formData.prix),
+        prix: price.stored,
 
         seuilAlerte: Number(formData.seuilAlerte),
 
@@ -137,10 +143,10 @@ export default function EditMedicamentModal({ isOpen, onClose, medicament }: Edi
         photo: photoPreview || undefined,
       };
 
-      modifierMedicament(medicament.id, modifications);
+      await modifierMedicament(medicament.id, modifications);
       onClose();
     } catch (error) {
-      console.error('Erreur lors de la modification du médicament:', error);
+      setSubmitError(error instanceof Error ? error.message : 'Modification impossible.');
     } finally {
       setLoading(false);
     }
@@ -151,6 +157,7 @@ export default function EditMedicamentModal({ isOpen, onClose, medicament }: Edi
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Modifier le médicament" size="lg">
       <form onSubmit={handleSubmit} className="space-y-6">
+        {submitError && <p role="alert" className="text-red-700">{submitError}</p>}
         {/* Photo Upload */}
         <div className="space-y-2">
           <label className="text-sm font-medium text-gray-700">Photo du médicament</label>
@@ -224,17 +231,9 @@ export default function EditMedicamentModal({ isOpen, onClose, medicament }: Edi
             )}
           </div>
 
-          {/* Prix */}
-          <Input
-            label="Prix (FCFA) *"
-            type="number"
-            value={formData.prix}
-            onChange={(e) => handleInputChange('prix', e.target.value)}
-            error={errors.prix}
-            placeholder="0"
-            min="0"
-            step="0.01"
-          />
+          <ArticlePrice price={price} raw={formData.prix} group={formData.groupeTaxation || 'B'}
+            onPrice={value => handleInputChange('prix', value)}
+            onGroup={value => handleInputChange('groupeTaxation', value)} error={errors.prix} />
 
           {/* Quantité en stock */}
           <Input
@@ -370,7 +369,7 @@ export default function EditMedicamentModal({ isOpen, onClose, medicament }: Edi
           <Button
             type="submit"
             loading={loading}
-            disabled={loading}
+            disabled={loading || price.blocked}
           >
             Enregistrer les modifications
           </Button>

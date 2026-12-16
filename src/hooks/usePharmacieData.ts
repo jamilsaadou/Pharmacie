@@ -111,33 +111,31 @@ export function usePharmacieData() {
   }, []);
 
   const modifierMedicament = useCallback(async (id: string, modifications: Partial<Medicament>) => {
-    try {
-      const response = await fetch(`/api/medicaments/${id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(modifications),
-      });
+    const response = await fetch(`/api/medicaments/${id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(modifications),
+    });
 
-      if (response.ok) {
-        const medicamentMisAJour = await response.json();
-        setMedicaments(prev => 
-          prev.map(med => 
-            med.id === id 
-              ? {
-                  ...medicamentMisAJour,
-                  dateExpiration: new Date(medicamentMisAJour.dateExpiration),
-                  dateAjout: new Date(medicamentMisAJour.dateAjout),
-                  dateModification: new Date(medicamentMisAJour.dateModification),
-                }
-              : med
-          )
-        );
-      }
-    } catch (error) {
-      console.error('Erreur lors de la modification du médicament:', error);
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(data?.error || 'Modification impossible.');
     }
+    const medicamentMisAJour = await response.json();
+    setMedicaments(prev =>
+      prev.map(med =>
+        med.id === id
+          ? {
+              ...medicamentMisAJour,
+              dateExpiration: new Date(medicamentMisAJour.dateExpiration),
+              dateAjout: new Date(medicamentMisAJour.dateAjout),
+              dateModification: new Date(medicamentMisAJour.dateModification),
+            }
+          : med
+      )
+    );
   }, []);
 
   const supprimerMedicament = useCallback(async (id: string) => {

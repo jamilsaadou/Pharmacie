@@ -11,3 +11,23 @@ export function computeCartTotals(cart: Line[], globalDiscount: number, globalDi
   const stampAmount=computeStampDuty(baseTotal,threshold,stamp);
   return {roundingAdjustment,sousTotal,globalDiscountAmount:discount.discountAmount,globalDiscountPercent:discount.discountPercent,tva,total:baseTotal+stampAmount,stampAmount,totalGroupeA:details.A?.ttc||0,totalGroupeB:details.B?.ht||0,totalGroupeB_HT:details.B?.ht||0,totalGroupeB_TTC:details.B?.ttc||0};
 }
+
+export type PriceMode = 'HT' | 'TTC';
+
+export function fiscalRate(taxes: Record<string, unknown> | undefined, key: string) {
+  const raw = taxes?.[key];
+  if (raw == null || String(raw).trim() === '') return null;
+  const rate = Number(raw);
+  return Number.isFinite(rate) && rate >= 0 ? rate : null;
+}
+
+// Keep the typed amount unchanged when its meaning changes. Only the catalogue
+// amount is persisted, in the mode expected by the register and mobile sync.
+export function priceBreakdown(value: number, input: PriceMode, catalogue: PriceMode, rate: number) {
+  const factor = 1 + rate / 100;
+  const stored = input === catalogue ? value :
+    Math.round(input === 'HT' ? value * factor : value / factor);
+  const ht = catalogue === 'HT' ? stored : Math.round(stored / factor);
+  const ttc = catalogue === 'TTC' ? stored : Math.round(stored * factor);
+  return { stored, ht, ttc, vat: ttc - ht, adjusted: (input === 'HT' ? ht : ttc) !== value };
+}

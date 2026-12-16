@@ -1,77 +1,45 @@
 'use client';
 
 import { useState } from 'react';
-import { FileText, CheckCircle, RefreshCw } from 'lucide-react';
-import { CertifiedInvoicesManagement } from '@/components/features/CertifiedInvoicesManagement';
-import { PrestationInvoiceForm } from '@/components/features/PrestationInvoiceForm';
+import { FilePlus2, FileMinus2, History } from 'lucide-react';
+import { useUserData } from '@/hooks/useUserData';
+import { CertifiedInvoicesManagement } from './CertifiedInvoicesManagement';
+import CreditNoteCreation from './CreditNoteCreation';
+import { PrestationInvoiceForm } from './PrestationInvoiceForm';
 
-type TabKey = 'fv' | 'fa' | 'certified';
+const tabs = [
+  { id: 'fv', label: 'Nouvelle facture', icon: FilePlus2 },
+  { id: 'fa', label: 'Avoir', icon: FileMinus2 },
+  { id: 'certified', label: 'Historique ISB', icon: History },
+] as const;
 
 export function PrestationInvoicesManagement() {
-  const [activeTab, setActiveTab] = useState<TabKey>('fv');
-
+  const [active, setActive] = useState<typeof tabs[number]['id']>('fv');
+  const [processing, setProcessing] = useState(false);
+  const { hasVentesAccess } = useUserData();
+  const canCredit = hasVentesAccess('facture-avoir');
   return (
-    <div className="space-y-4">
-      <div className="bg-white border-b border-gray-200 p-4 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-gray-900">Factures de prestation</h1>
-            <p className="text-sm text-gray-600 mt-1">
-              Gestion des factures certifiées avec précompte ISB.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition ${
-                activeTab === 'fv'
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-              }`}
-              onClick={() => setActiveTab('fv')}
-            >
-              <FileText size={16} />
-              Facture prestation
-            </button>
-            <button
-              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition ${
-                activeTab === 'fa'
-                  ? 'bg-orange-500 text-white'
-                  : 'bg-orange-50 text-orange-700 hover:bg-orange-100'
-              }`}
-              onClick={() => setActiveTab('fa')}
-            >
-              <RefreshCw size={16} />
-              Avoir prestation
-            </button>
-            <button
-              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition ${
-                activeTab === 'certified'
-                  ? 'bg-slate-900 text-white'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-              onClick={() => setActiveTab('certified')}
-            >
-              <CheckCircle size={16} />
-              Factures certifiées
-            </button>
-          </div>
+    <div className="mx-auto max-w-7xl space-y-5 text-slate-900">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="mb-1 text-xs font-bold uppercase tracking-[0.2em] text-emerald-700">Facturation</p>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Prestations &amp; ISB</h1>
         </div>
-      </div>
-
-      {activeTab === 'fv' && (
-        <PrestationInvoiceForm invoiceType="FV" />
-      )}
-      {activeTab === 'fa' && (
-        <PrestationInvoiceForm invoiceType="FA" />
-      )}
-      {activeTab === 'certified' && (
-        <CertifiedInvoicesManagement
-          filterIsb
-          showIsbColumn
-          titleOverride="Factures de prestation certifiées"
-          descriptionOverride="Historique des factures certifiées avec ISB."
-        />
-      )}
+        <nav aria-label="Factures de prestation" className="flex max-w-full flex-wrap gap-1 rounded-2xl border border-slate-200 bg-white p-1">
+          {tabs.map(({id, label, icon: Icon}) => (id !== 'fa' || canCredit) &&
+            <button key={id} type="button" aria-pressed={active === id} disabled={processing}
+              onClick={() => setActive(id)}
+              className={'flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold ' +
+                (active === id ? 'bg-emerald-800 text-white' : 'text-slate-600 hover:bg-slate-50')}>
+              <Icon size={17} aria-hidden />{label}
+            </button>)}
+        </nav>
+      </header>
+      <div hidden={active !== 'fv'}><PrestationInvoiceForm onProcessing={setProcessing} /></div>
+      {active === 'fa' && canCredit && <CreditNoteCreation />}
+      {active === 'certified' && <CertifiedInvoicesManagement filterIsb showIsbColumn
+        titleOverride="Factures avec précompte ISB"
+        descriptionOverride="Ventes et avoirs certifiés avec précompte." />}
     </div>
   );
 }

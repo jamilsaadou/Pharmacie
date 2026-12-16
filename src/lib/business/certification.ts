@@ -1,3 +1,4 @@
+import { serviceUnitPrice } from '@/lib/catalogue/prestations';
 import { assertSupportedInvoice } from '@/lib/invoice-scope';
 import { stockLock,finalizeStock,releaseStock,expiryFloor } from '@/lib/stock-ledger';
 import { cashLock,recordCash } from '@/lib/cash-ledger';
@@ -250,18 +251,18 @@ export async function certifyVente(
     globalDiscount.discountAmount
   );
 
+  const taxRates = creditOrigin?.issuer?.taxRates || (config.catalogueFiscal as any)?.taxes;
+  if (!taxRates) return { success: false, message: 'Testez et synchronisez la connexion e‑MCF dans les paramètres avant la première vente.' };
   const normalizedItems = itemDetails.map((item, index) => {
     const globalShare = globalDiscountShares[index] || 0;
     const finalLineAmount = Math.max(0, item.lineSubtotal - globalShare);
     const finalUnitPrice = item.quantity > 0 ? finalLineAmount / item.quantity : item.originalUnitPrice;
-    const originalUnitPriceTTC =
-      isPrestation && config.modePrix === 'TTC' && item.taxGroup !== 'A'
-        ? item.originalUnitPrice * 1.19
-        : item.originalUnitPrice;
-    const finalUnitPriceTTC =
-      isPrestation && config.modePrix === 'TTC' && item.taxGroup !== 'A'
-        ? finalUnitPrice * 1.19
-        : finalUnitPrice;
+    const rate = Number(taxRates[item.taxGroup.toLowerCase()]);
+    if (isPrestation && !Number.isFinite(rate)) throw new Error('Taux de TVA non synchronisé.');
+    const originalUnitPriceTTC = isPrestation
+      ? serviceUnitPrice(item.originalUnitPrice, config.modePrix, rate) : item.originalUnitPrice;
+    const finalUnitPriceTTC = isPrestation
+      ? serviceUnitPrice(finalUnitPrice, config.modePrix, rate) : finalUnitPrice;
     const totalDiscountAmount = item.lineDiscount.discountAmount + globalShare;
     const totalDiscountPercent =
       item.baseAmount > 0 ? (totalDiscountAmount / item.baseAmount) * 100 : 0;
@@ -335,23 +336,6 @@ export async function certifyVente(
 
   // Préparer le paiement
   // Pour FA/EA : le montant reste POSITIF, le type 'FA' gère la logique d'avoir
-  const tvaPrestation = isPrestation
-    ? normalizedItems.reduce((sum, item) => {
-        if (item.taxGroup === 'A') return sum;
-        return sum + item.finalLineAmount * 0.19;
-      }, 0)
-    : 0;
-  const expectedTotal = isPrestation ? baseTotal + tvaPrestation : baseTotal + timbreAmount;
-  const paymentAmount = Math.abs(vente.total - expectedTotal) < 0.01 ? vente.total : expectedTotal;
-  const payment: PaymentDto[] = [
-    {
-      name: ESECeFService.mapPaymentType(vente.methodePaiement as any),
-      amount: isPrestation ? Math.round(paymentAmount) : ESECeFService.toApiAmount(paymentAmount),
-    },
-  ];
-
-  const taxRates = creditOrigin?.issuer?.taxRates || (config.catalogueFiscal as any)?.taxes;
-  if (!taxRates) return { success: false, message: 'Testez et synchronisez la connexion e‑MCF dans les paramètres avant la première vente.' };
   const groupAmounts: Record<string, number> = {};
   for (const item of items) groupAmounts[item.taxGroup] = (groupAmounts[item.taxGroup] || 0) + item.price * item.quantity;
   const normalizedTotal = Object.entries(groupAmounts).reduce((sum, [group, amount]) => {
@@ -360,7 +344,12 @@ export async function certifyVente(
     return sum + Math.round(amount * (config.modePrix === 'HT' ? 1 + rate / 100 : 1));
   }, 0);
   // Les totaux calculés par e‑MCF sont ensuite comparés au paiement attendu.
-  payment[0].amount = normalizedTotal + (isb ? Math.round(normalizedTotal * Number(taxRates[`isb${isb}`] || 0) / 100) : 0);
+  const isbRate = isb ? taxRates[`isb${isb}`] : 0;
+  if (!Number.isFinite(isbRate) || isbRate < 0) return { success: false, message: 'Taux ISB non synchronisé.' };
+  const payment: PaymentDto[] = [{
+    name: ESECeFService.mapPaymentType(vente.methodePaiement as any),
+    amount: normalizedTotal + Math.round(normalizedTotal * isbRate / 100),
+  }];
   if (isb === 'A' && !clientDto?.nif) return { success: false, message: 'Le NIF du client est requis pour le précompte ISB.' };
 
   // Construire la requête pour l'API e-SECeF

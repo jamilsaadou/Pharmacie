@@ -1,5 +1,6 @@
 'use client';
 
+import { useArticlePrice } from './ArticlePrice';
 import React from 'react';
 import { Package, Calendar, DollarSign, AlertTriangle, User, Barcode } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
@@ -13,6 +14,7 @@ interface ViewMedicamentModalProps {
 }
 
 export default function ViewMedicamentModal({ isOpen, onClose, medicament }: ViewMedicamentModalProps) {
+  const price = useArticlePrice(String(medicament?.prix ?? 0), medicament?.groupeTaxation);
   if (!medicament) return null;
 
   const stockStatus = () => {
@@ -75,8 +77,11 @@ export default function ViewMedicamentModal({ isOpen, onClose, medicament }: Vie
               <div className="flex items-center space-x-2">
                 <DollarSign size={20} className="text-emerald-600" />
                 <div>
-                  <p className="text-sm text-gray-500">Prix</p>
-                  <p className="font-semibold text-gray-900">{formatPrice(medicament.prix)}</p>
+                  <p className="text-sm text-gray-500">Prix de vente · Groupe {medicament.groupeTaxation || 'B'}</p>
+                  {price.result ? <>
+                    <p className="font-semibold text-emerald-900">{formatPrice(price.result.ttc)} TTC</p>
+                    <p className="text-sm text-gray-600">{formatPrice(price.result.ht)} HT · TVA {price.rate} %</p>
+                  </> : <p>{formatPrice(medicament.prix)} {price.mode}</p>}
                 </div>
               </div>
               

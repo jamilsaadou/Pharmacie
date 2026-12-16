@@ -89,6 +89,7 @@ interface CertifiedInvoiceData {
   // SECTION 3.1 (xviii, xx, xxi) - Totaux globaux
   totalTVA: number;
   isbTotal?: number;
+  isbPourcentage?: number;
   isbTaux?: string; // A (2%), B (5%), C, D
   taxeSpecifiqueTotal?: number;
   totalTTC: number;
@@ -158,7 +159,7 @@ export async function buildCertifiedInvoiceHtml(data: CertifiedInvoiceData, embe
   <td>${quantity(Math.abs(i.quantite))}</td><td>${amount(signed(i.prixUnitaire))}</td><td>${amount(signed(i.montant))}</td></tr>`).join('');
   const detail=(key:string,value?:string|null)=>value?`<div>${key}${e(value)}</div>`:'';
   const client=data.client;
-  const isbLabel=data.isbTaux==='A'?' 2%':data.isbTaux==='B'?' 5%':'';
+  const isbLabel=Number.isFinite(data.isbPourcentage) ? ' '+data.isbPourcentage+'%' : data.isbTaux==='A'?' 2%':data.isbTaux==='B'?' 5%':'';
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${e(labels[data.typeFacture]||data.typeFacture)} — ${e(data.numeroFacture)}</title><style>
   *{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   body{margin:0;background:#eef2f5;font:14px/1.44 Arial,sans-serif;color:#17273b;overflow-wrap:anywhere}

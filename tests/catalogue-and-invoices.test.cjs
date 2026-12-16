@@ -132,3 +132,44 @@ test('History includes stamp from certification and falls back to stored sale li
   sale.requestData = '{}';
   assert.equal((await lines()).items[0].id, 'a1');
 });
+
+test('Catalogue B: interpreting 1000 as HT or TTC works in either pharmacy mode', () => {
+  for (const mode of ['HT','TTC']) {
+    for (const [input, ht, vat, ttc] of [['HT',1000,190,1190],['TTC',840,160,1000]]) {
+      const p = totals.priceBreakdown(1000, input, mode, 19);
+      assert.deepEqual(p, {ht,vat,ttc,stored:mode==='HT'?ht:ttc,adjusted:false});
+      const sale = totals.computeCartTotals([{medicament:{prix:p.stored,groupeTaxation:'B'},quantite:1,remise:0,remiseType:'PERCENT'}],0,'PERCENT',mode,{b:19},5001,0);
+      assert.equal(sale.total,ttc);
+    }
+  }
+  assert.equal(totals.priceBreakdown(1000,'TTC','HT',0).stored,1000);
+  assert.equal(totals.priceBreakdown(3,'TTC','HT',19).adjusted,true);
+  assert.equal(totals.fiscalRate({},'b'),null);
+});
+
+const services = load('src/lib/catalogue/prestations.ts');
+test('SFE 9 and 10 in HT and TTC reproduce group totals, ISB and A4 order',async()=>{
+  const base=require('./fixtures/sfe-print.json')[4];
+  for(const [mode,group,rate,vat,isb,payable] of [
+    ['HT','B',5,452,262,5494],['HT','A',2,452,105,5337],
+    ['TTC','B',5,380,239,5019],['TTC','A',2,380,96,4876],
+  ]){
+    const lines = [{groupeTaxation:'B',quantite:2,prixUnitaire:mode==='HT'?1190:1000},{groupeTaxation:'A',quantite:3,prixUnitaire:800}];
+    const summary=services.serviceTotals(lines,mode,{a:0,b:19},rate);
+    assert.deepEqual([summary.tva,summary.isb,summary.payable],[vat,isb,payable]);
+    const html=await print.buildCertifiedInvoiceHtml({...base,modePrix:mode.toLowerCase(),isbTaux:group,isbTotal:isb,
+      totalTVA:vat,totalTTC:payable,paiements:[{type:'ESPECES',montant:payable}],
+      client:group==='A'?base.client:{nom:'Clinique de la Concorde'},
+      totauxParGroupe:{B:{totalHT:summary.baseTotal-2400,totalTVA:vat,tauxTVA:19},A:base.totauxParGroupe.A}});
+    const label='PRECOMPTE ISB ['+group+'] '+rate+'%';
+    assert.ok(html.indexOf('TOTAL TVA')<html.indexOf(label) && html.indexOf(label)<html.indexOf('TOTAL TTC'));
+    assert.ok(html.includes('P.U. '+mode));
+    assert.ok(html.includes('Montant '+mode));
+    assert.ok(html.includes(payable.toLocaleString('de-DE')));
+    assert.equal(html.includes('NIF : 1111'),group==='A');
+  }
+});
+test('Services C and D use their own synchronized rates',()=>{
+  assert.equal(services.serviceUnitPrice(1000,'TTC',10),1100);
+  assert.equal(services.serviceUnitPrice(1000,'TTC',5),1050);
+});

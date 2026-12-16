@@ -1,5 +1,6 @@
 'use client';
 
+import { ArticlePrice, useArticlePrice } from './ArticlePrice';
 import React, { useState } from 'react';
 import { Upload, Package, Camera, List } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
@@ -39,6 +40,7 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
     groupeTaxation: 'B', // Défaut: TVA 19%
   });
 
+  const price = useArticlePrice(formData.prix, formData.groupeTaxation);
   const [errors, setErrors] = useState<Partial<FormulaireMedicament>>({});
   const [selectedPredefined, setSelectedPredefined] = useState<string>('');
 
@@ -69,6 +71,7 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
 
     const medicament = medicamentsPredefined.find(m => m.nom === medicamentNom);
     if (!medicament) return;
+    price.choose(null);
 
     setFormData(prev => ({
       ...prev,
@@ -104,7 +107,8 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
 
     if (!formData.nom.trim()) newErrors.nom = 'Le nom est requis';
     if (!formData.description.trim()) newErrors.description = 'La description est requise';
-    if (Number(formData.prix) <= 0) newErrors.prix = 'Le prix doit être supérieur à 0';
+    if (price.blocked || !Number.isSafeInteger(Number(formData.prix)) || !Number.isSafeInteger(price.stored) || price.stored <= 0)
+      newErrors.prix = 'Vérifiez le mode et saisissez un montant entier positif.';
     const quantity = Number(formData.quantiteStock);
     if (!Number.isSafeInteger(quantity) || quantity < 0) newErrors.quantiteStock = 'Saisissez une quantité entière positive ou nulle.';
     if (quantity > 0 && !formData.numeroLot?.trim()) newErrors.numeroLot = 'Indiquez le numéro de lot du fabricant.';
@@ -128,7 +132,7 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
       const nouveauMedicament = {
         nom: formData.nom,
         description: formData.description,
-        prix: Number(formData.prix),
+        prix: price.stored,
         quantiteStock: Number(formData.quantiteStock),
         numeroLot: formData.numeroLot?.trim(),
         seuilAlerte: Number(formData.seuilAlerte),
@@ -144,7 +148,7 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
       };
 
       await ajouterMedicament(nouveauMedicament);
-      setSelectedPredefined('');
+      price.choose(null); setSelectedPredefined('');
       
       // Reset form
       setFormData({
@@ -209,7 +213,7 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      setSelectedPredefined('');
+                      price.choose(null); setSelectedPredefined('');
                       setFormData({
                         nom: '',
                         description: '',
@@ -308,17 +312,9 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
             )}
           </div>
 
-          {/* Prix */}
-          <Input
-            label="Prix (FCFA) *"
-            type="number"
-            value={formData.prix}
-            onChange={(e) => handleInputChange('prix', Number(e.target.value))}
-            error={errors.prix}
-            placeholder="0"
-            min="0"
-            step="0.01"
-          />
+          <ArticlePrice price={price} raw={formData.prix} group={formData.groupeTaxation || 'B'}
+            onPrice={value => handleInputChange('prix', value)}
+            onGroup={value => handleInputChange('groupeTaxation', value)} error={errors.prix} />
 
           {/* Quantité en stock */}
           <Input
@@ -434,20 +430,7 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
             placeholder="Ex: 3401579804567"
           />
 
-          {/* Groupe de taxation e-SECeF */}
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-gray-700">Groupe de taxation *</label>
-            <select
-              value={formData.groupeTaxation}
-              onChange={(e) => handleInputChange('groupeTaxation', e.target.value as GroupeTaxation)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
-            >
-              {'ABCD'.split('').map(group => <option key={group} value={group}>Groupe {group}{group === 'A' ? ' · Exonéré' : ''}</option>)}
-            </select>
-            <p className="text-xs text-gray-500">
-              Groupe A: produits exonérés de TVA | Groupe B: TVA 19% | C: TVA 10% | D: TVA 5%
-            </p>
-          </div>
+
         </div>
 
         {/* Sur ordonnance */}
@@ -478,7 +461,7 @@ export default function AddMedicamentModal({ isOpen, onClose }: AddMedicamentMod
           <Button
             type="submit"
             loading={loading}
-            disabled={loading}
+            disabled={loading || price.blocked}
           >
             Ajouter le médicament
           </Button>

@@ -142,7 +142,7 @@ export default function Home() {
       />
       
       {/* Main content */}
-      <div className="ph-main min-w-0 lg:ml-72 min-h-screen transition-all duration-300">
+      <div className="ph-main min-w-0 lg:ml-72 min-h-screen">
         <WorkspaceHeader onNavigate={setActiveSection} />
         <main id="main-content" className="ph-workspace p-4 sm:p-6 lg:p-8">
           <div className="max-w-[1480px] mx-auto">
