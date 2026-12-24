@@ -1,5 +1,6 @@
 'use client';
 
+import { downloadExcel, excelDay } from '@/utils/excel';
 import React, { useState, useMemo } from 'react';
 import { 
   Package, 
@@ -127,9 +128,6 @@ export default function StockManagement() {
       'Dosage',
     ];
 
-    const escapeCSV = (value: string | number | null | undefined) =>
-      `"${String(value ?? '').replace(/"/g, '""')}"`;
-
     const rows = filteredMedicaments.map((med) => [
       med.nom,
       med.codeBarres || '',
@@ -138,25 +136,13 @@ export default function StockManagement() {
       med.prix,
       med.quantiteStock,
       med.seuilAlerte,
-      formatDate(med.dateExpiration),
+      excelDay(med.dateExpiration),
       med.prescription ? 'Oui' : 'Non',
       med.forme || '',
       med.dosage || '',
     ]);
 
-    const csvContent = [
-      headers.map(escapeCSV).join(';'),
-      ...rows.map((row) => row.map(escapeCSV).join(';')),
-    ].join('\n');
-
-    const blob = new Blob([`\uFEFF${csvContent}`], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    const today = new Date().toISOString().slice(0, 10);
-    link.href = url;
-    link.download = `stock-${today}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    void downloadExcel('Stock-'+new Date().toISOString().slice(0,10),[{name:'Stock',headers,rows,money:[4],sums:[5]}])
   };
 
   const getStockStatus = (medicament: Medicament) => {

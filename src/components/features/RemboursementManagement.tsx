@@ -1,4 +1,5 @@
 'use client';
+import { downloadExcel, excelDay } from '@/utils/excel';
 import React, { useState, useEffect } from 'react';
 import Modal from '@/components/ui/Modal';
 import { AddRemboursementModal } from './AddRemboursementModal';
@@ -77,7 +78,7 @@ function line(d: Claim) {
     labels[d.statut],
   ];
 }
-function exportRows(rows: Claim[], csv: boolean, month: string) {
+function exportRows(rows: Claim[], excel: boolean, month: string) {
   const table = [
     ['Compagnie', ...fields],
     ...rows.map((d) => [d.assurance.nom, ...line(d)]),
@@ -95,35 +96,10 @@ function exportRows(rows: Claim[], csv: boolean, month: string) {
       '',
     ],
   ];
-  if (csv) {
-    const url = URL.createObjectURL(
-      new Blob(
-        [
-          '\ufeff' +
-            table
-              .map((row) =>
-                row
-                  .map(
-                    (v) =>
-                      '"' +
-                      String(v)
-                        .replace(/"/g, '""')
-                        .replace(/^\s*[=+@-]/, "'$&") +
-                      '"',
-                  )
-                  .join(';'),
-              )
-              .join('\r\n'),
-        ],
-        { type: 'text/csv;charset=utf-8' },
-      ),
-    );
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'assurances-' + month + '.csv';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-    return;
+  if (excel) {
+    const amounts=[6,7,8,9,10]
+    return downloadExcel('Remboursements-'+month,[{name:'Remboursements',subtitle:month,headers:['Compagnie',...fields],money:amounts,sums:amounts,
+      rows:rows.map(d=>[d.assurance.nom,...line(d).slice(0,4),excelDay(d.periodeDebut),...line(d).slice(5,10),excelDay(d.echeance),labels[d.statut]])}])
   }
   const w = window.open('', '_blank');
   if (!w) return;
@@ -283,7 +259,7 @@ export default function RemboursementManagement() {
           disabled={!rows.length}
           onClick={() => exportRows(rows, true, month)}
         >
-          CSV
+          Exporter Excel
         </button>
         <button
           aria-pressed="true"

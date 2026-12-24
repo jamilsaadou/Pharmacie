@@ -25,12 +25,24 @@ function validate(collection: string, data: any, creating: boolean) {
     if (data.statut === 'rembourse' && data.montantRembourse !== data.montantCouvert) throw new Error('Un dossier remboursé doit être soldé.');
   }
 }
-export async function GET(request: NextRequest, context: Context) { try { const { def,collection } = await definition(context); await requireUser(false,collection==='rayons'?undefined:collection==='dossiers'?'remboursements':'assurances'); return NextResponse.json(await (prisma[def.model] as any).findMany({where:operational})); } catch (error) { return apiError(error); } }
+export async function GET(request: NextRequest, context: Context) { try { const { def,collection } = await definition(context); await requireUser(false,collection==='rayons'?undefined:collection==='dossiers'?'remboursements':'assurances'); if(collection==='assures' && request.nextUrl.searchParams.has('registre')){
+    return NextResponse.json(await prisma.assure.findMany({
+      where:{...operational,client:operational,assurance:operational},
+      include:{client:{select:{nom:true,prenom:true,telephone:true}}}
+    }),{headers:{'Cache-Control':'private, no-store'}});
+  }
+  return NextResponse.json(await (prisma[def.model] as any).findMany({where:operational})); } catch (error) { return apiError(error); } }
 async function mutate(request: NextRequest, context: Context, creating: boolean) {
   try {
     const user = await requireUser(); if (!['admin','pharmacien'].includes(user.role)) throw new Error('ADMIN_REQUIRED');
     const { def, collection } = await definition(context); const body = await request.json(); const source = body.data || body;
     const data: any = {}; for (const field of def.fields) if (source[field] !== undefined) data[field] = source[field];
+    if (creating && collection==='assurances' && source.tiersPayant===true) {
+      await requireUser(false,'remboursements');
+      if(typeof source.convention!=='string'||!source.convention.trim())throw Error('Convention de tiers payant requise.');
+      data.tiersPayant=true;
+      data.convention=source.convention.trim();
+    }
     for (const field of def.dates) if (data[field] != null) { data[field] = new Date(data[field]); if (!Number.isFinite(data[field].getTime())) throw new Error('Date invalide.'); }
     const result = await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(742021)`;

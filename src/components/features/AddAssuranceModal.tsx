@@ -14,6 +14,8 @@ interface AddAssuranceModalProps {
 
 export function AddAssuranceModal({ isOpen, onClose }: AddAssuranceModalProps) {
   const { ajouterAssurance, validerAssurance } = useAssuranceData();
+  const [tiers,setTiers]=useState(false)
+  const [convention,setConvention]=useState('')
   const [form, setForm] = useState({
     nom: '',
     code: '',
@@ -37,6 +39,7 @@ export function AddAssuranceModal({ isOpen, onClose }: AddAssuranceModalProps) {
 
     const data = {
       nom: form.nom.trim(),
+      tiersPayant:tiers,convention:tiers?convention.trim():undefined,
       code: form.code.trim() || undefined,
       tauxCouverture: Number(form.tauxCouverture),
       telephone: form.telephone.trim() || undefined,
@@ -44,6 +47,7 @@ export function AddAssuranceModal({ isOpen, onClose }: AddAssuranceModalProps) {
       adresse: form.adresse.trim() || undefined,
     };
 
+    if(tiers&&!convention.trim()){setErrors(['Indiquez la convention de tiers payant.']);setIsSubmitting(false);return}
     const validation = validerAssurance(data as any);
     if (!validation.valide) {
       setErrors(validation.erreurs);
@@ -95,6 +99,8 @@ export function AddAssuranceModal({ isOpen, onClose }: AddAssuranceModalProps) {
           <Input label="Adresse" value={form.adresse} onChange={onChange('adresse')} icon={<MapPin size={16} />} />
         </div>
 
+        <label className="flex gap-2 items-center"><input type="checkbox" checked={tiers} onChange={e=>setTiers(e.target.checked)}/>Tiers payant · le client règle uniquement sa part</label>
+        {tiers&&<Input label="Référence de la convention" value={convention} onChange={e=>setConvention(e.target.value)} required/>}
         <div className="flex justify-end gap-3 pt-4 border-t">
           <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>Annuler</Button>
           <Button type="submit" loading={isSubmitting} className="bg-emerald-600 hover:bg-emerald-700 text-white">

@@ -261,38 +261,3 @@ export function calculateAge(birthDate: Date): number {
   
   return age;
 }
-
-// Export de données en CSV
-export function exportToCSV<T>(data: T[], filename: string, headers: Record<keyof T, string>) {
-  // Ne rien faire côté serveur
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
-
-  const csvContent = [
-    Object.values(headers).join(','),
-    ...data.map(item =>
-      Object.keys(headers).map(key => {
-        const value = item[key as keyof T] as any;
-        if (value instanceof Date) {
-          return formatDate(value);
-        }
-        if (typeof value === 'string' && value.includes(',')) {
-          return `"${value}"`;
-        }
-        return value ?? '';
-      }).join(',')
-    )
-  ].join('\n');
-
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const link = document.createElement('a');
-
-  if (link.download !== undefined) {
-    const url = URL.createObjectURL(blob);
-    link.setAttribute('href', url);
-    link.setAttribute('download', `${filename}.csv`);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  }
-}

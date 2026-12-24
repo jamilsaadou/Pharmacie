@@ -290,6 +290,7 @@ model TransfertRayon {
 }
 
 model Assurance {
+  jourArrete Int?
   convention String?
   tiersPayant Boolean @default(false)
   plafond Int?

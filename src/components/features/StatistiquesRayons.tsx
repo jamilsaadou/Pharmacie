@@ -1,5 +1,6 @@
 'use client';
 
+import { downloadExcel, excelDay } from '@/utils/excel';
 import React, { useState, useMemo } from 'react';
 import { 
   BarChart3, 
@@ -463,53 +464,10 @@ export default function StatistiquesRayons({
   const showSalesLabels = ventesStats.data.length <= 14;
 
   // Fonction d'export
-  const exporterDonnees = (format: 'csv' | 'json') => {
-    const donnees = {
-      periode: filtres.periode,
-      dateDebut: dateRange.dateDebut.toISOString(),
-      dateFin: dateRange.dateFin.toISOString(),
-      statistiques,
-      transferts: transfertsFiltres.map(t => ({
-        date: t.date.toISOString(),
-        medicament: t.medicament?.nom,
-        rayon: t.rayon?.nom,
-        type: t.typeTransfert,
-        quantite: t.quantiteTransferee,
-        utilisateur: t.utilisateur,
-        commentaire: t.commentaire
-      }))
-    };
-
-    if (format === 'csv') {
-      // Export CSV des transferts
-      const headers = ['Date', 'Médicament', 'Rayon', 'Type', 'Quantité', 'Utilisateur', 'Commentaire'];
-      const csvContent = [
-        headers.join(','),
-        ...donnees.transferts.map(t => [
-          t.date,
-          t.medicament || '',
-          t.rayon || '',
-          t.type,
-          t.quantite,
-          t.utilisateur,
-          t.commentaire || ''
-        ].map(field => `"${field}"`).join(','))
-      ].join('\n');
-
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `statistiques-rayons-${new Date().toISOString().split('T')[0]}.csv`;
-      link.click();
-    } else {
-      // Export JSON
-      const blob = new Blob([JSON.stringify(donnees, null, 2)], { type: 'application/json' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `statistiques-rayons-${new Date().toISOString().split('T')[0]}.json`;
-      link.click();
-    }
-  };
+  const exporterDonnees = () => downloadExcel('Rayons-'+new Date().toISOString().slice(0,10),[
+    {name:'Synthèse',headers:['Début','Fin','Transferts','Quantité totale','Stock vers rayon','Rayon vers stock','Entre rayons'],rows:[[excelDay(dateRange.dateDebut),excelDay(dateRange.dateFin),statistiques.totalTransferts,statistiques.quantiteTotaleTransferee,statistiques.transfertsParType.stock_vers_rayon,statistiques.transfertsParType.rayon_vers_stock,statistiques.transfertsParType.rayon_vers_rayon]]},
+    {name:'Transferts',headers:['Date','Médicament','Rayon','Type','Quantité','Utilisateur','Commentaire'],rows:transfertsFiltres.map(t=>[excelDay(t.date),t.medicament?.nom,t.rayon?.nom,t.typeTransfert,t.quantiteTransferee,t.utilisateur,t.commentaire]),sums:[4]}
+  ])
 
   return (
     <div className="space-y-6">
@@ -614,19 +572,11 @@ export default function StatistiquesRayons({
         <div className="flex gap-2 mt-4">
           <Button
             variant="outline"
-            onClick={() => exporterDonnees('csv')}
+            onClick={exporterDonnees}
             className="flex items-center gap-2"
           >
             <Download size={16} />
-            Exporter CSV
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => exporterDonnees('json')}
-            className="flex items-center gap-2"
-          >
-            <Download size={16} />
-            Exporter JSON
+            Exporter Excel
           </Button>
         </div>
       </Card>

@@ -1,3 +1,4 @@
+import { downloadExcel, excelDay } from '@/utils/excel';
 import { useDataRefresh } from './useDataRefresh';
 
 import { fetchWithRefresh as fetch } from '@/lib/data-refresh';
@@ -276,20 +277,7 @@ export function useClientData() {
 
   // Exporter les données clients
   const exporterClients = useCallback(() => {
-    const donneesExport = clients.map(client => ({
-      ...client,
-      age: calculerAge(client.dateNaissance),
-      totalAchats: calculerTotalAchatsClient(client.id),
-      nombreAchats: obtenirHistoriqueClient(client.id).length,
-    }));
-
-    const csv = [
-      'ID,Nom,Prénom,NIF,Téléphone,Email,Adresse,Âge,Date d\'inscription,Total achats,Nombre d\'achats',
-      ...donneesExport.map(client => 
-        `${client.id},"${client.nom}","${client.prenom}","${client.nif || ''}","${client.telephone || ''}","${client.email || ''}","${client.adresse || ''}",${client.age || ''},${client.dateInscription.toLocaleDateString()},${client.totalAchats},${client.nombreAchats}`
-      )
-    ].join('\n');
-
+    const donneesExport = clients.map(c=>[c.nom,c.prenom,c.nif,c.telephone,c.email,c.adresse,calculerAge(c.dateNaissance),excelDay(c.dateInscription),c.totalAchatsNet??0,c.nombreAchats??0,c.id])
     addLog({
       module: 'clients',
       action: 'export',
@@ -297,8 +285,8 @@ export function useClientData() {
       message: `Export des clients (${donneesExport.length} enregistrements)`,
     });
 
-    return csv;
-  }, [clients, calculerAge, calculerTotalAchatsClient, obtenirHistoriqueClient, addLog]);
+    return downloadExcel('Clients-'+new Date().toISOString().slice(0,10),[{name:'Clients',headers:['Nom','Prénom','NIF','Téléphone','E-mail','Adresse','Âge','Inscription','Achats nets','Nombre d’achats','Identifiant'],rows:donneesExport,money:[8],sums:[8,9]}])
+  }, [clients, calculerAge, addLog]);
 
   return {
     // Données

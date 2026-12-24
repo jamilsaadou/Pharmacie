@@ -144,6 +144,7 @@ export async function POST(req: NextRequest) {
       await cashLock(tx);
       if (b.action === 'convention') {
         if (
+          (b.jourArrete != null && (!Number.isInteger(b.jourArrete) || b.jourArrete < 1 || b.jourArrete > 31)) ||
           !Number.isSafeInteger(b.delai) ||
           b.delai < 0 ||
           b.delai > 3650 ||
@@ -162,6 +163,7 @@ export async function POST(req: NextRequest) {
         await tx.assurance.update({
           where: { id: b.id },
           data: {
+            jourArrete: b.jourArrete,
             convention: b.convention.trim(),
             tiersPayant: b.tiersPayant,
             tauxCouverture: b.tauxCouverture,

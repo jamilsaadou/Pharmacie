@@ -1,9 +1,10 @@
+import { downloadExcel, excelDay } from '@/utils/excel';
 import { useDataRefresh } from './useDataRefresh';
 
 import { fetchWithRefresh as fetch } from '@/lib/data-refresh';
 import { useState, useEffect, useCallback } from 'react';
 import { Fournisseur } from '@/types';
-import { isValidEmail, exportToCSV } from '@/utils';
+import { isValidEmail } from '@/utils';
 
 export interface StatistiquesFournisseur {
   totalFournisseurs: number;
@@ -171,22 +172,10 @@ export function useFournisseurData() {
     };
   })();
 
-  // Export CSV
-  const exporterFournisseurs = useCallback(() => {
-    exportToCSV(
-      fournisseurs,
-      `fournisseurs_${new Date().toISOString().split('T')[0]}`,
-      {
-        id: 'ID',
-        nom: 'Nom',
-        contact: 'Contact',
-        telephone: 'Téléphone',
-        email: 'Email',
-        adresse: 'Adresse',
-        dateAjout: 'Date ajout',
-      }
-    );
-  }, [fournisseurs]);
+  const exporterFournisseurs = useCallback(() => downloadExcel('Fournisseurs-'+new Date().toISOString().slice(0,10),[{
+    name:'Fournisseurs', headers:['Nom','Contact','Téléphone','E-mail','Adresse','Date d’ajout','Identifiant'],
+    rows:fournisseurs.map(f=>[f.nom,f.contact,f.telephone,f.email,f.adresse,excelDay(f.dateAjout),f.id])
+  }]), [fournisseurs]);
 
   // Charger les fournisseurs au montage
   useEffect(() => {

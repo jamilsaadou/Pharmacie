@@ -1,452 +1,643 @@
 'use client';
-
-import { Conventions } from './Insurance';
-import React, { useMemo, useState } from 'react';
-import { Assurance, Assure } from '@/types';
-import { Card } from '@/components/ui/Card';
-import Button from '@/components/ui/Button';
-import Input from '@/components/ui/Input';
-import { Select } from '@/components/ui/Select';
-import { useAssuranceData } from '@/hooks/useAssuranceData';
+import { useState, useMemo, useEffect } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  FileSpreadsheet,
+  Plus,
+  Trash2,
+  Search,
+  ArrowLeft,
+  ShieldCheck,
+  CalendarDays,
+  Users,
+  Clock3,
+} from 'lucide-react';
+import { Conventions, fcfa } from './Insurance';
 import { AddAssuranceModal } from './AddAssuranceModal';
 import { AddAssureModal } from './AddAssureModal';
-import { Plus, Trash2, Shield, UserCheck, Search, Users, BadgePercent, Calendar, Mail, Phone } from 'lucide-react';
-
+import { useServerCollection } from '@/hooks/useServerCollection';
+import { downloadExcel, excelDay } from '@/utils/excel';
+import {
+  register,
+  registrySheets,
+  active,
+  type Company,
+  type Member,
+} from '@/lib/insurance-register';
+const fmt = (d?: Date | null) =>
+  d ? d.toLocaleDateString('fr-FR', { timeZone: 'Africa/Niamey' }) : '—';
+const normalize = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+const todayKey = () => excelDay(new Date())!.toISOString().slice(0, 10);
+const pageSize = 20;
 export default function AssuranceManagement() {
-  const {
-    assurances,
-    assures,
-    supprimerAssurance,
-    supprimerAssure,
-  } = useAssuranceData();
-
-  const [searchAssurance, setSearchAssurance] = useState('');
-  const [searchAssure, setSearchAssure] = useState('');
-  const [assuranceFilter, setAssuranceFilter] = useState('');
-  const [showAddAssurance, setShowAddAssurance] = useState(false);
-  const [showAddAssure, setShowAddAssure] = useState(false);
-
-  const assuranceById = useMemo(() => {
-    return new Map(assurances.map((assurance) => [assurance.id, assurance]));
-  }, [assurances]);
-
-  const assurancesFiltrees = useMemo(() => {
-    const t = searchAssurance.trim().toLowerCase();
-    if (!t) return assurances;
-    return assurances.filter(a =>
-      a.nom.toLowerCase().includes(t) ||
-      (a.code?.toLowerCase().includes(t) ?? false) ||
-      (a.email?.toLowerCase().includes(t) ?? false)
+  const companies = useServerCollection<Company>('/api/collections/assurances');
+  const members = useServerCollection<Member>(
+    '/api/collections/assures?registre=1',
+  );
+  const [day, setDay] = useState(todayKey);
+  useEffect(() => {
+    const t = setInterval(() => setDay(todayKey()), 60000);
+    return () => clearInterval(t);
+  }, []);
+  const [tab, setTab] = useState('Assurances'),
+    [selected, choose] = useState(''),
+    [query, search] = useState(''),
+    [filter, setFilter] = useState(''),
+    [sort, order] = useState('Nom'),
+    [page, go] = useState(0),
+    [modal, open] = useState(''),
+    [busy, setBusy] = useState(false);
+  const rows = useMemo(
+    () => register(companies.items, members.items, new Date(day)),
+    [companies.items, members.items, day],
+  );
+  const current = rows.find((a) => a.id === selected);
+  const detail = tab === 'Assurés';
+  const all = useMemo(() => rows.flatMap((a) => a.contracts), [rows]);
+  const source = current?.contracts ?? all;
+  const q = normalize(query);
+  const match = (...parts: unknown[]) =>
+    !q || normalize(parts.join(' ')).includes(q);
+  const list = rows.filter(
+    (a) =>
+      match(a.nom, a.email, a.telephone, a.code, a.convention, a.adresse) &&
+      (!filter ||
+        (filter === 'Tiers payant'
+          ? a.tiersPayant
+          : filter === 'Sans tiers payant'
+            ? !a.tiersPayant
+            : filter === 'Arrêté à définir'
+              ? !a.next
+              : a.soon > 0)),
+  );
+  if (sort === 'Arrêté')
+    list.sort(
+      (a, b) =>
+        (a.next?.getTime() ?? Infinity) - (b.next?.getTime() ?? Infinity),
     );
-  }, [assurances, searchAssurance]);
-
-  const assuresFiltres = useMemo(() => {
-    const t = searchAssure.trim().toLowerCase();
-    return assures.filter(s => {
-      if (assuranceFilter && s.assuranceId !== assuranceFilter) return false;
-      if (!t) return true;
-      const matchPolice = s.numeroPolice.toLowerCase().includes(t);
-      return matchPolice;
-    });
-  }, [assures, searchAssure, assuranceFilter]);
-
-  const stats = useMemo(() => {
-    const today = new Date();
-    const totalAssurances = assurances.length;
-    const totalAssures = assures.length;
-    const activeAssures = assures.filter((s) => {
-      const start = new Date(s.dateDebut);
-      const end = s.dateFin ? new Date(s.dateFin) : null;
-      if (Number.isNaN(start.getTime())) return false;
-      if (start > today) return false;
-      if (end && end < today) return false;
-      return true;
-    }).length;
-
-    const coverageValues = assures.map((s) => {
-      if (typeof s.tauxCouverture === 'number') return s.tauxCouverture;
-      return assuranceById.get(s.assuranceId)?.tauxCouverture ?? 0;
-    });
-    const averageCoverage = coverageValues.length
-      ? Math.round(coverageValues.reduce((sum, v) => sum + v, 0) / coverageValues.length)
-      : 0;
-
-    return { totalAssurances, totalAssures, activeAssures, averageCoverage };
-  }, [assurances, assures, assuranceById]);
-
-  const formatPeriod = (start: string | Date, end?: string | Date | null) => {
-    const startLabel = (start instanceof Date ? start : new Date(start)).toLocaleDateString('fr-FR');
-    const endLabel = end ? (end instanceof Date ? end : new Date(end)).toLocaleDateString('fr-FR') : '—';
-    return `${startLabel} - ${endLabel}`;
-  };
-
+  if (sort === 'Effectif') list.sort((a, b) => b.people - a.people);
+  const entries = detail
+    ? source
+        .filter(
+          (s) =>
+            match(
+              s.name,
+              s.numeroPolice,
+              s.matricule,
+              s.titulaire,
+              s.client.telephone,
+              s.company,
+            ) &&
+            (!filter ||
+              (filter === 'En cours' ? active(s.state) : s.state === filter)),
+        )
+        .sort((a, b) =>
+          sort === 'Fin de contrat'
+            ? (a.dateFin?.getTime() ?? Infinity) -
+              (b.dateFin?.getTime() ?? Infinity)
+            : a.name.localeCompare(b.name, 'fr'),
+        )
+    : [];
+  const total = detail ? entries.length : list.length;
+  const count = Math.max(1, Math.ceil(total / pageSize)),
+    index = Math.min(page, count - 1),
+    offset = index * pageSize;
+  function reset(next: string, id = '', state = '') {
+    setTab(next);
+    choose(id);
+    search('');
+    setFilter(state);
+    order('Nom');
+    go(0);
+  }
+  const error = companies.error || members.error;
+  const loading = companies.loading || members.loading;
+  async function exportData(full = false) {
+    setBusy(true);
+    try {
+      const group = current
+        ? [current]
+        : detail
+          ? rows.filter((a) => entries.some((s) => s.assuranceId === a.id))
+          : list;
+      const data =
+        full && current
+          ? current.contracts
+          : detail
+            ? entries
+            : list.flatMap((a) => a.contracts);
+      const sheets = registrySheets(group, data);
+      await downloadExcel(
+        [current?.nom || tab, full ? 'fiche' : tab, day].join('-'),
+        detail && !full ? [sheets[1]] : sheets,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  const people = new Set(source.map((s) => s.clientId)).size;
+  const covered = new Set(
+    source.filter((s) => active(s.state)).map((s) => s.clientId),
+  ).size;
+  const soon = source.filter((s) => s.state === 'Fin sous 30 j').length;
+  const options = detail
+    ? ['En cours', 'Fin sous 30 j', 'Expiré', 'À venir', 'Suspendu']
+    : [
+        'Tiers payant',
+        'Sans tiers payant',
+        'Arrêté à définir',
+        'Fin sous 30 j',
+      ];
+  const empty = 'Aucun résultat pour cette sélection.';
   return (
-    <div className="assurance-page relative space-y-6">
-      <style jsx global>{`
-        @import url('https://fonts.googleapis.com/css2?family=Domine:wght@600;700&family=Sora:wght@400;500;600;700&display=swap');
-        .assurance-page {
-          font-family: 'Sora', 'Segoe UI', sans-serif;
-        }
-        .assurance-title {
-          font-family: 'Domine', 'Georgia', serif;
-        }
-      `}</style>
-
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-24 right-[-6rem] h-64 w-64 rounded-full bg-emerald-200/40 blur-3xl" />
-        <div className="absolute top-40 -left-16 h-72 w-72 rounded-full bg-amber-200/30 blur-3xl" />
-        <div className="absolute bottom-[-6rem] right-12 h-72 w-72 rounded-full bg-sky-200/30 blur-3xl" />
-      </div>
-
-      <div className="relative space-y-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="space-y-2">
-            <span className="text-xs font-semibold uppercase tracking-[0.35em] text-emerald-600">
-              Couverture
-            </span>
-            <h1 className="assurance-title text-3xl sm:text-4xl text-slate-900">Gestion des assurances</h1>
-            <p className="text-sm text-slate-600">
-              Suivez vos partenaires d&apos;assurance, vos assurés et les couvertures en cours.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Conventions/><Button onClick={() => setShowAddAssurance(true)} variant="secondary" className="gap-2">
+    <section className="register space-y-5">
+      {current && (
+        <button
+          className="flex items-center gap-1 text-sm font-medium text-emerald-800"
+          onClick={() => reset('Assurances')}
+        >
+          <ArrowLeft size={16} />
+          Toutes les assurances
+        </button>
+      )}
+      <div className="reg-title">
+        <div>
+          <small>{current ? 'Fiche assurance' : 'Couverture santé'}</small>
+          <h1>{current?.nom || 'Gestion des assurances'}</h1>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Conventions companyId={current?.id} />
+          {!current && (
+            <button onClick={() => open('company')}>
               <Plus size={16} />
               Nouvelle assurance
-            </Button>
-            <Button onClick={() => setShowAddAssure(true)} className="gap-2">
-              <Plus size={16} />
-              Nouvel assuré
-            </Button>
-          </div>
+            </button>
+          )}
+          <button
+            disabled={!rows.length}
+            style={{ background: '#176946', color: 'white' }}
+            onClick={() => open('member')}
+          >
+            <Plus size={16} />
+            Nouvel assuré
+          </button>
         </div>
-
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <Card className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-500">Assurances actives</p>
-                <p className="text-2xl font-semibold text-slate-900">{stats.totalAssurances}</p>
-              </div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                <Shield size={20} />
-              </div>
-            </div>
-          </Card>
-          <Card className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-500">Assurés enregistrés</p>
-                <p className="text-2xl font-semibold text-slate-900">{stats.totalAssures}</p>
-              </div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-sky-100 text-sky-600">
-                <Users size={20} />
-              </div>
-            </div>
-          </Card>
-          <Card className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-500">Assurés actifs</p>
-                <p className="text-2xl font-semibold text-emerald-700">{stats.activeAssures}</p>
-              </div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                <UserCheck size={20} />
-              </div>
-            </div>
-          </Card>
-          <Card className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-500">Couverture moyenne</p>
-                <p className="text-2xl font-semibold text-slate-900">{stats.averageCoverage}%</p>
-              </div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-100 text-amber-600">
-                <BadgePercent size={20} />
-              </div>
-            </div>
-          </Card>
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Card className="p-0 overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200/70 bg-slate-50/70 px-4 py-3">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600">
-                  <Shield size={18} />
-                </div>
-                <div>
-                  <h2 className="text-base font-semibold text-slate-900">Assurances</h2>
-                  <p className="text-xs text-slate-500">{assurancesFiltrees.length} organismes</p>
-                </div>
-              </div>
-              <Conventions/><Button onClick={() => setShowAddAssurance(true)} variant="secondary" size="sm" className="gap-2">
-                <Plus size={14} />
-                Ajouter
-              </Button>
-            </div>
-
-            <div className="p-4 space-y-3">
-              <div className="relative">
-                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchAssurance}
-                  onChange={(e) => setSearchAssurance(e.target.value)}
-                  placeholder="Rechercher une assurance, code, email..."
-                  className="w-full rounded-full border border-slate-200/80 bg-white/90 px-10 py-2 text-sm text-slate-700 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-200"
-                />
-              </div>
-            </div>
-
-            <div className="xl:hidden px-4 pb-4 space-y-3">
-              {assurancesFiltrees.length === 0 ? (
-                <div className="text-center py-8 text-sm text-slate-500">Aucune assurance</div>
-              ) : (
-                assurancesFiltrees.map((a) => (
-                  <div key={a.id} className="rounded-2xl border border-slate-200/80 bg-white/90 p-4">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-base font-semibold text-slate-900">{a.nom}</p>
-                        <p className="text-xs text-slate-500">Code: {a.code || '—'}</p>
-                      </div>
-                      <span className="rounded-full border border-emerald-200/70 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
-                        {a.tauxCouverture}%
-                      </span>
-                    </div>
-                    <div className="mt-2 space-y-1 text-xs text-slate-600">
-                      {a.telephone && (
-                        <div className="flex items-center gap-2">
-                          <Phone size={12} />
-                          {a.telephone}
-                        </div>
-                      )}
-                      {a.email && (
-                        <div className="flex items-center gap-2">
-                          <Mail size={12} />
-                          {a.email}
-                        </div>
-                      )}
-                    </div>
-                    <div className="mt-3 flex justify-end">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="text-red-600 border-red-600 hover:bg-red-50"
-                        onClick={() => {
-                          if (window.confirm(`Supprimer l'assurance "${a.nom}" ? Cette action supprimera aussi ses assurés et dossiers.`)) {
-                            supprimerAssurance(a.id).catch(() => {});
-                          }
-                        }}
-                      >
-                        <Trash2 size={14} />
-                      </Button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div tabIndex={0} role="region" aria-label="Tableau de données à défilement horizontal" className="ph-table-scroll hidden xl:block px-4 pb-4 overflow-x-auto">
-              <table className="min-w-full border-separate border-spacing-y-2">
-                <thead>
-                  <tr className="text-xs uppercase tracking-widest text-slate-400">
-                    <th className="px-4 py-2 text-left">Nom</th>
-                    <th className="px-4 py-2 text-left">Code</th>
-                    <th className="px-4 py-2 text-left">Taux</th>
-                    <th className="px-4 py-2 text-left">Contact</th>
-                    <th className="px-4 py-2 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {assurancesFiltrees.map((a) => (
-                    <tr
-                      key={a.id}
-                      className="bg-white/90 shadow-[0_10px_30px_-24px_rgba(15,23,42,0.6)] ring-1 ring-slate-200/70"
-                    >
-                      <td className="rounded-l-2xl px-4 py-3 text-sm font-semibold text-slate-900">{a.nom}</td>
-                      <td className="px-4 py-3 text-sm text-slate-600">{a.code || '—'}</td>
-                      <td className="px-4 py-3 text-sm text-slate-700">{a.tauxCouverture}%</td>
-                      <td className="px-4 py-3 text-sm text-slate-600">
-                        <div className="flex flex-col gap-1">
-                          {a.telephone && (
-                            <span className="flex items-center gap-1">
-                              <Phone size={12} /> {a.telephone}
-                            </span>
-                          )}
-                          {a.email && (
-                            <span className="flex items-center gap-1">
-                              <Mail size={12} /> {a.email}
-                            </span>
-                          )}
-                          {!a.telephone && !a.email && <span>—</span>}
-                        </div>
-                      </td>
-                      <td className="rounded-r-2xl px-4 py-3 text-right">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-red-600 border-red-600 hover:bg-red-50"
-                          onClick={() => {
-                            if (window.confirm(`Supprimer l'assurance "${a.nom}" ? Cette action supprimera aussi ses assurés et dossiers.`)) {
-                              supprimerAssurance(a.id).catch(() => {});
-                            }
-                          }}
-                        >
-                          <Trash2 size={14} />
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                  {assurancesFiltrees.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">
-                        Aucune assurance
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-
-          <Card className="p-0 overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200/70 bg-slate-50/70 px-4 py-3">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-100 text-sky-600">
-                  <UserCheck size={18} />
-                </div>
-                <div>
-                  <h2 className="text-base font-semibold text-slate-900">Assurés</h2>
-                  <p className="text-xs text-slate-500">{assuresFiltres.length} dossiers</p>
-                </div>
-              </div>
-              <Button onClick={() => setShowAddAssure(true)} variant="secondary" size="sm" className="gap-2">
-                <Plus size={14} />
-                Ajouter
-              </Button>
-            </div>
-
-            <div className="p-4 grid gap-3 lg:grid-cols-2">
-              <div className="relative">
-                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchAssure}
-                  onChange={(e) => setSearchAssure(e.target.value)}
-                  placeholder="Rechercher par N° police..."
-                  className="w-full rounded-full border border-slate-200/80 bg-white/90 px-10 py-2 text-sm text-slate-700 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-200"
-                />
-              </div>
-              <Select value={assuranceFilter} onChange={(e) => setAssuranceFilter(e.target.value)}>
-                <option value="">Toutes les assurances</option>
-                {assurances.map(a => (
-                  <option key={a.id} value={a.id}>{a.nom}</option>
-                ))}
-              </Select>
-            </div>
-
-            <div className="xl:hidden px-4 pb-4 space-y-3">
-              {assuresFiltres.length === 0 ? (
-                <div className="text-center py-8 text-sm text-slate-500">Aucun assuré</div>
-              ) : (
-                assuresFiltres.map((s) => {
-                  const assurance = assuranceById.get(s.assuranceId);
-                  const taux = s.tauxCouverture ?? assurance?.tauxCouverture;
-                  return (
-                    <div key={s.id} className="rounded-2xl border border-slate-200/80 bg-white/90 p-4">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-base font-semibold text-slate-900">{assurance?.nom || '—'}</p>
-                          <p className="text-xs text-slate-500">Police: {s.numeroPolice}</p>
-                        </div>
-                        <span className="rounded-full border border-sky-200/70 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700">
-                          {taux ?? '—'}{taux != null ? '%' : ''}
-                        </span>
-                      </div>
-                      <div className="mt-2 flex items-center gap-2 text-xs text-slate-600">
-                        <Calendar size={12} />
-                        {formatPeriod(s.dateDebut, s.dateFin)}
-                      </div>
-                      <div className="mt-3 flex justify-end">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-red-600 border-red-600 hover:bg-red-50"
-                          onClick={() => {
-                            if (window.confirm('Supprimer cet assuré ?')) supprimerAssure(s.id).catch(() => {});
-                          }}
-                        >
-                          <Trash2 size={14} />
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            <div tabIndex={0} role="region" aria-label="Tableau de données à défilement horizontal" className="ph-table-scroll hidden xl:block px-4 pb-4 overflow-x-auto">
-              <table className="min-w-full border-separate border-spacing-y-2">
-                <thead>
-                  <tr className="text-xs uppercase tracking-widest text-slate-400">
-                    <th className="px-4 py-2 text-left">Assurance</th>
-                    <th className="px-4 py-2 text-left">N° Police</th>
-                    <th className="px-4 py-2 text-left">Taux</th>
-                    <th className="px-4 py-2 text-left">Période</th>
-                    <th className="px-4 py-2 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {assuresFiltres.map((s) => {
-                    const assurance = assuranceById.get(s.assuranceId);
-                    const taux = s.tauxCouverture ?? assurance?.tauxCouverture;
-                    return (
-                      <tr
-                        key={s.id}
-                        className="bg-white/90 shadow-[0_10px_30px_-24px_rgba(15,23,42,0.6)] ring-1 ring-slate-200/70"
-                      >
-                        <td className="rounded-l-2xl px-4 py-3 text-sm font-semibold text-slate-900">
-                          {assurance?.nom || '—'}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-slate-600">{s.numeroPolice}</td>
-                        <td className="px-4 py-3 text-sm text-slate-700">
-                          {taux ?? '—'}{taux != null ? '%' : ''}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-slate-600">
-                          {formatPeriod(s.dateDebut, s.dateFin)}
-                        </td>
-                        <td className="rounded-r-2xl px-4 py-3 text-right">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="text-red-600 border-red-600 hover:bg-red-50"
-                            onClick={() => {
-                              if (window.confirm('Supprimer cet assuré ?')) supprimerAssure(s.id).catch(() => {});
-                            }}
-                          >
-                            <Trash2 size={14} />
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {assuresFiltres.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">
-                        Aucun assuré
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        </div>
-
-        <AddAssuranceModal isOpen={showAddAssurance} onClose={() => setShowAddAssurance(false)} />
-        <AddAssureModal isOpen={showAddAssure} onClose={() => setShowAddAssure(false)} />
       </div>
-    </div>
+      {error ? (
+        <div role="alert" className="reg-box p-5 text-red-700">
+          {error}{' '}
+          <button
+            onClick={() => {
+              void companies.refresh();
+              void members.refresh();
+            }}
+          >
+            Réessayer
+          </button>
+        </div>
+      ) : loading ? (
+        <p>Chargement des assurances…</p>
+      ) : (
+        <>
+          {current && (
+            <div className="reg-box">
+              <div className="reg-bar">
+                <b>
+                  {current.code || 'Compagnie'} ·{' '}
+                  {current.tiersPayant ? 'Tiers payant' : 'Paiement direct'}
+                </b>
+                <button disabled={busy} onClick={() => exportData(true)}>
+                  <FileSpreadsheet size={16} />
+                  Fiche complète Excel
+                </button>
+              </div>
+              <div className="grid gap-4 border-t border-slate-100 p-5 text-sm sm:grid-cols-2 xl:grid-cols-4">
+                <div>
+                  <strong>Coordonnées</strong>
+                  <p className="break-all">
+                    {current.telephone || '—'}
+                    <br />
+                    {current.email}
+                  </p>
+                  {current.adresse}
+                </div>
+                <div>
+                  <strong>Convention</strong>
+                  <p>{current.convention || 'Non renseignée'}</p>Création le{' '}
+                  {fmt(current.dateCreation)}
+                </div>
+                <div>
+                  <strong>Prise en charge</strong>
+                  <p>
+                    {current.tauxCouverture} % ·{' '}
+                    {current.plafond
+                      ? fcfa(current.plafond) + ' par vente'
+                      : 'Sans plafond'}
+                  </p>
+                  {[
+                    current.bonObligatoire ? 'Bon requis' : '',
+                    current.ordonnanceObligatoire ? 'Ordonnance requise' : '',
+                    current.exclusions.length
+                      ? current.exclusions.length + ' exclusions'
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </div>
+                <div>
+                  <strong>Arrêté mensuel</strong>
+                  <p>
+                    {current.jourArrete === 31
+                      ? 'Fin de mois'
+                      : current.jourArrete
+                        ? 'Le ' + current.jourArrete
+                        : 'Non défini'}
+                  </p>
+                  Délai de règlement · {current.delai} j
+                </div>
+              </div>
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            {[
+              {
+                label: current ? 'Prochain arrêté' : 'Compagnies',
+                value: current ? fmt(current.next) : rows.length,
+                icon: current ? CalendarDays : ShieldCheck,
+              },
+              { label: 'Assurés', value: people, icon: Users },
+              { label: 'Assurés actifs', value: covered, icon: ShieldCheck },
+              {
+                label: 'Contrats à échéance sous 30 j',
+                value: soon,
+                icon: Clock3,
+              },
+            ].map(({ label, value, icon: Icon }, i) => (
+              <button
+                key={label}
+                disabled={!!current && !i}
+                onClick={() =>
+                  reset(
+                    i ? 'Assurés' : 'Assurances',
+                    selected,
+                    i === 3 ? 'Fin sous 30 j' : i === 2 ? 'En cours' : '',
+                  )
+                }
+                className="reg-kpi text-left enabled:hover:border-emerald-500"
+                style={{ opacity: 1 }}
+              >
+                <div className="flex justify-between gap-2 text-xs font-medium text-slate-600">
+                  {label}
+                  <Icon
+                    size={18}
+                    className={i === 3 ? 'text-amber-600' : 'text-emerald-700'}
+                  />
+                </div>
+                <div className="mt-2 text-xl font-semibold">{value}</div>
+              </button>
+            ))}
+          </div>
+          <div className="reg-box">
+            <div className="reg-bar">
+              {current ? (
+                <b>Contrats des assurés</b>
+              ) : (
+                <div className="reg-tabs">
+                  {['Assurances', 'Assurés'].map((t) => (
+                    <button
+                      key={t}
+                      aria-pressed={tab === t}
+                      onClick={() => reset(t)}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <button disabled={busy || !total} onClick={() => exportData()}>
+                <FileSpreadsheet size={16} />
+                {busy ? 'Préparation…' : 'Exporter Excel'} ({total})
+              </button>
+            </div>
+            <div className="reg-tools">
+              <div className="relative min-w-0 flex-1 basis-56">
+                <Search
+                  size={16}
+                  className="absolute left-3 top-3 text-slate-400"
+                />
+                <input
+                  className="w-full"
+                  style={{ paddingLeft: 36 }}
+                  type="search"
+                  aria-label="Rechercher"
+                  placeholder={
+                    detail
+                      ? 'Nom, police, matricule, téléphone…'
+                      : 'Compagnie, code, convention…'
+                  }
+                  value={query}
+                  onChange={(e) => {
+                    search(e.target.value);
+                    go(0);
+                  }}
+                />
+              </div>
+              {detail && !current && (
+                <select
+                  aria-label="Filtrer par compagnie"
+                  value=""
+                  onChange={(e) => reset('Assurés', e.target.value)}
+                >
+                  <option value="">Toutes les compagnies</option>
+                  {rows.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.nom}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                aria-label="Filtre"
+                value={filter}
+                onChange={(e) => {
+                  setFilter(e.target.value);
+                  go(0);
+                }}
+              >
+                <option value="">Tous les statuts</option>
+                {options.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Trier par"
+                value={sort}
+                onChange={(e) => {
+                  order(e.target.value);
+                  go(0);
+                }}
+              >
+                {(detail
+                  ? ['Nom', 'Fin de contrat']
+                  : ['Nom', 'Effectif', 'Arrêté']
+                ).map((x) => (
+                  <option key={x} value={x}>
+                    Tri · {x}
+                  </option>
+                ))}
+              </select>
+              {(query || filter) && (
+                <button onClick={() => reset(tab, selected)}>
+                  Réinitialiser
+                </button>
+              )}
+            </div>
+            <div
+              className="reg-scroll"
+              key={[index, filter, q, tab, sort, selected].join('|')}
+            >
+              <table>
+                <thead>
+                  <tr>
+                    {(detail
+                      ? [
+                          'Bénéficiaire',
+                          'Police · Matricule',
+                          'Titulaire',
+                          'Taux',
+                          'Début',
+                          'Fin',
+                          'Statut',
+                          'Actions',
+                        ]
+                      : [
+                          'Compagnie',
+                          'Couverture',
+                          'Assurés',
+                          'Fin sous 30 j',
+                          'Prochain arrêté',
+                          'Délai',
+                          'Actions',
+                        ]
+                    ).map((h) => (
+                      <th key={h}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {detail
+                    ? entries.slice(offset, offset + pageSize).map((s) => (
+                        <tr key={s.id}>
+                          <td>
+                            <strong>{s.name}</strong>
+                            <small>{s.client.telephone}</small>
+                            {!current && (
+                              <button
+                                className="text-xs text-emerald-700 underline"
+                                onClick={() => reset('Assurés', s.assuranceId)}
+                              >
+                                {s.company}
+                              </button>
+                            )}
+                          </td>
+                          <td>
+                            {s.numeroPolice}
+                            <small>{s.matricule || '—'}</small>
+                          </td>
+                          <td>{s.titulaire || '—'}</td>
+                          <td>{s.rate} %</td>
+                          <td>{fmt(s.dateDebut)}</td>
+                          <td>{fmt(s.dateFin)}</td>
+                          <td>
+                            <span
+                              className={
+                                'reg-pill ' +
+                                (s.state === 'Actif'
+                                  ? 'create'
+                                  : s.state === 'Expiré'
+                                    ? 'delete'
+                                    : s.state === 'Suspendu'
+                                      ? 'logout'
+                                      : '')
+                              }
+                              style={
+                                s.state === 'Fin sous 30 j'
+                                  ? { background: '#fff0cb', color: '#955600' }
+                                  : {}
+                              }
+                            >
+                              {s.state}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="flex items-center gap-3">
+                              <button
+                                className="text-xs font-semibold text-emerald-800"
+                                onClick={() => {
+                                  if (
+                                    confirm(
+                                      (s.actif ? 'Suspendre' : 'Réactiver') +
+                                        ' le contrat de ' +
+                                        s.name +
+                                        ' ?',
+                                    )
+                                  )
+                                    void members
+                                      .update(s.id, { actif: !s.actif })
+                                      .catch(() => {});
+                                }}
+                              >
+                                {s.actif ? 'Suspendre' : 'Réactiver'}
+                              </button>
+                              <button
+                                aria-label={'Supprimer le contrat de ' + s.name}
+                                className="text-slate-400 hover:text-red-700"
+                                onClick={() => {
+                                  if (
+                                    confirm(
+                                      'Supprimer le contrat de ' +
+                                        s.name +
+                                        ' ?',
+                                    )
+                                  )
+                                    void members.remove(s.id).catch(() => {});
+                                }}
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    : list.slice(offset, offset + pageSize).map((a) => (
+                        <tr key={a.id}>
+                          <td>
+                            <button
+                              onClick={() => reset('Assurés', a.id)}
+                              className="text-left font-semibold text-emerald-900 hover:underline"
+                            >
+                              {a.nom}
+                            </button>
+                            <small>
+                              {[a.code, a.telephone]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </small>
+                          </td>
+                          <td>
+                            <b>{a.tauxCouverture} %</b>
+                            <small>
+                              {a.tiersPayant
+                                ? 'Tiers payant'
+                                : 'Paiement direct'}
+                            </small>
+                          </td>
+                          <td>
+                            {a.people}
+                            <small>{a.covered} actifs</small>
+                          </td>
+                          <td>
+                            {a.soon ? (
+                              <button
+                                className="rounded-lg bg-amber-50 px-3 py-1 text-amber-900"
+                                onClick={() =>
+                                  reset('Assurés', a.id, 'Fin sous 30 j')
+                                }
+                              >
+                                {a.soon}
+                              </button>
+                            ) : (
+                              '0'
+                            )}
+                          </td>
+                          <td>{a.next ? fmt(a.next) : 'Non défini'}</td>
+                          <td className="whitespace-nowrap">{a.delai} j</td>
+                          <td>
+                            <div className="flex items-center gap-3">
+                              <button
+                                className="flex items-center font-semibold text-emerald-800 hover:underline"
+                                onClick={() => reset('Assurés', a.id)}
+                              >
+                                Détails
+                                <ChevronRight size={16} />
+                              </button>
+                              {!a.contracts.length && (
+                                <button
+                                  aria-label={'Supprimer ' + a.nom}
+                                  className="text-slate-400 hover:text-red-700"
+                                  onClick={() => {
+                                    if (confirm('Supprimer ' + a.nom + ' ?'))
+                                      void companies
+                                        .remove(a.id)
+                                        .catch(() => {});
+                                  }}
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                  {!total && (
+                    <tr>
+                      <td
+                        colSpan={detail ? 8 : 7}
+                        className="text-center text-slate-500"
+                      >
+                        {q || filter
+                          ? empty
+                          : detail
+                            ? 'Aucun contrat enregistré.'
+                            : 'Aucune assurance enregistrée.'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="reg-bar">
+              <span>
+                {total ? offset + 1 : 0} – {Math.min(total, offset + pageSize)}{' '}
+                sur {total}
+              </span>
+              <div className="flex items-center gap-3">
+                <button
+                  aria-label="Page précédente"
+                  disabled={!index}
+                  onClick={() => go(index - 1)}
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                {index + 1} / {count}
+                <button
+                  aria-label="Page suivante"
+                  disabled={index + 1 === count}
+                  onClick={() => go(index + 1)}
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+      {modal === 'company' && (
+        <AddAssuranceModal isOpen onClose={() => open('')} />
+      )}
+      {modal === 'member' && (
+        <AddAssureModal
+          isOpen
+          companyId={current?.id}
+          onClose={() => open('')}
+        />
+      )}
+    </section>
   );
 }

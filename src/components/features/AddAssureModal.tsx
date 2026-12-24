@@ -10,17 +10,18 @@ import { useClientData } from '@/hooks/useClientData';
 import { dateToInputValue, inputValueToDate } from '@/utils';
 
 interface AddAssureModalProps {
+  companyId?: string;
   isOpen: boolean;
   onClose: () => void;
 }
 
-export function AddAssureModal({ isOpen, onClose }: AddAssureModalProps) {
+export function AddAssureModal({ isOpen, onClose, companyId }: AddAssureModalProps) {
   const { assurances, ajouterAssure } = useAssuranceData();
   const { clients } = useClientData();
 
   const [form, setForm] = useState({
     clientId: '',
-    assuranceId: '',
+    assuranceId: companyId || '',
     numeroPolice: '', titulaire:'',matricule:'',
     tauxCouverture: '',
     dateDebut: dateToInputValue(new Date()),

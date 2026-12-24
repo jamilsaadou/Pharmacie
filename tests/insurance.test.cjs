@@ -39,6 +39,25 @@ const items = [
   { medicamentId: 'b', groupeTaxation: 'B', quantite: 1, sousTotal: 2000 },
 ];
 const f = { taxes: { a: 0, b: 19 }, paymentTypes: [{ type: 'CREDIT' }] };
+test('tiers payant web et mobile : le client règle le complément et le timbre', () => {
+  for (const mobile of [false, true]) {
+    for (const [taux, due] of [
+      [80, 2200],
+      [75, 2700],
+      [100, 200],
+    ]) {
+      const q = insurance.estimate(
+        { ...c, tauxCouverture: taux },
+        items.slice(0, 1),
+        0,
+        false,
+        f,
+        mobile,
+      );
+      assert.equal(q.ttc + 200 - q.part, due);
+    }
+  }
+});
 test('couverture des seules lignes éligibles, plafond et remise', () => {
   const a = insurance.estimate(c, items, 0, false, f, true);
   assert.equal(a.part, 8000);
@@ -172,4 +191,33 @@ test('caisse : une seule créance, patient seul encaissé et retour après paiem
   v = sale('direct', 12200, 0, 'direct');
   await recordCash(db, 'direct');
   assert.deepEqual(cash, [4200, 4200, -4000, 12200]);
+});
+test('devis tiers payant sur le web et Android avec motifs d’indisponibilité', async () => {
+  const db = {
+    configurationESECeF: {
+      findFirstOrThrow: async () => ({ catalogueFiscal: f, modePrix: 'TTC' }),
+    },
+    medicament: {
+      findMany: async () => [{ id: 'a', prix: 10000, groupeTaxation: 'A' }],
+    },
+    assure: {
+      findMany: async () =>
+        [true, false].map((tiersPayant) => ({
+          ...c,
+          numeroPolice: '0005',
+          assurance: { ...c.assurance, tiersPayant },
+        })),
+    },
+  };
+  for (const mobile of [false, true]) {
+    const { contrats } = await insurance.quotes(
+      db,
+      { clientId: 'client', items: [items[0]] },
+      mobile,
+    );
+    assert.equal(contrats[0].tiers, true);
+    assert.equal(contrats[0].part, 8000);
+    assert.equal(contrats[1].tiers, false);
+    assert.match(contrats[1].motif, /désactivé/);
+  }
 });

@@ -172,6 +172,13 @@ export async function quotes(db: DB, b: any, mobile: boolean) {
           part,
           base,
           tiers: a.tiersPayant && creditAllowed(fiscal) && part > 0,
+          motif: !a.tiersPayant
+            ? 'Tiers payant désactivé pour cette compagnie. Vérifiez sa convention dans Assurances.'
+            : !part
+              ? 'Aucune prise en charge sur ce panier. Vérifiez le taux et les exclusions.'
+              : !creditAllowed(fiscal)
+                ? 'Paiement CREDIT absent du catalogue fiscal. Faites vérifier la synchronisation du compteur.'
+                : null,
           bon: a.bonObligatoire,
           ordonnance: a.ordonnanceObligatoire,
         };

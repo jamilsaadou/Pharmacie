@@ -228,6 +228,7 @@ export const SalesManagement = () => {
   const [coverage,chooseCoverage]=useState<Choice|null>(null);
   const signature=JSON.stringify({clientId:selectedClient?.id,discount:cartTotals.globalDiscountAmount,items:cart.map(i=>({medicamentId:i.medicament.id,quantite:i.quantite,sousTotal:getCartItemDiscount(i).netAmount}))});
   const blocked=!!coverage&&(!coverage.ready||coverage.signature!==signature||coverage.total!==cartTotals.total||!selectedClient);
+  const patientDue=coverage?.mode==='tiers'&&!blocked?cartTotals.total-coverage.part:null;
   const handleCheckout = async () => {
     if (blocked||cart.length === 0 || certificationStatus === 'processing' || preview) return;
 
@@ -335,7 +336,7 @@ export const SalesManagement = () => {
               <span className="text-sm sm:text-base">Panier ({cart.length})</span>
               {cart.length > 0 && (
                 <span className="bg-emerald-600 text-white text-xs px-2 py-1 rounded-full hidden sm:inline">
-                  {cartTotals.total.toFixed(0)} FCFA
+                  {(patientDue??cartTotals.total).toFixed(0)} FCFA
                 </span>
               )}
             </Button>
@@ -343,7 +344,7 @@ export const SalesManagement = () => {
         </div>
 
       </div>
-      <SaleWorkbench products={medicaments} cart={cart.map(line => ({ product: line.medicament, quantity: line.quantite, amount: getCartItemDiscount(line).netAmount }))} total={cartTotals.total} onAdd={id => { const med = medicaments.find(m => m.id === id); if (med) addToCart(med); }} onQuantity={updateCartItemQuantity} onRemove={removeFromCart} onCheckout={() => setIsCheckoutOpen(true)} busy={certificationStatus === 'processing' || fiscalLoading || !fiscalConfiguration?.catalogueFiscal} />
+      <SaleWorkbench products={medicaments} cart={cart.map(line => ({ product: line.medicament, quantity: line.quantite, amount: getCartItemDiscount(line).netAmount }))} total={patientDue??cartTotals.total} insured={patientDue!==null} onAdd={id => { const med = medicaments.find(m => m.id === id); if (med) addToCart(med); }} onQuantity={updateCartItemQuantity} onRemove={removeFromCart} onCheckout={() => setIsCheckoutOpen(true)} busy={certificationStatus === 'processing' || fiscalLoading || !fiscalConfiguration?.catalogueFiscal} />
 
       {preview}
       {/* Checkout Modal */}
@@ -629,7 +630,7 @@ export const SalesManagement = () => {
               </div>
             )}
             <div className="flex justify-between font-bold text-lg border-t pt-2">
-              <span>Total:</span>
+              <span>Total de la facture</span>
               <span>{cartTotals.total.toFixed(0)} FCFA</span>
             </div>
           </div>
@@ -651,7 +652,7 @@ export const SalesManagement = () => {
               disabled={blocked||certificationStatus === 'processing'}
             >
               <FileText size={18} className="mr-2" />
-              {certificationStatus === 'processing' ? 'Traitement...' : 'Certifier & Imprimer'}
+              {certificationStatus === 'processing' ? 'Traitement...' : patientDue!==null ? 'Certifier · '+patientDue.toLocaleString('fr-FR')+' F client' : 'Certifier & Imprimer'}
             </Button>
           </div>
         </div>

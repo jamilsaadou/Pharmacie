@@ -1,9 +1,10 @@
 'use client';
 
+import { downloadExcel, excelDay } from '@/utils/excel';
 import { useCallback, useMemo } from 'react';
 import { useServerCollection } from './useServerCollection';
 import { Assurance, Assure, Client, DossierRemboursement, FiltresRemboursement, StatutRemboursement } from '@/types';
-import { generateId, exportToCSV } from '@/utils';
+import { generateId } from '@/utils';
 
 export interface StatistiquesRemboursement {
   totalDossiers: number;
@@ -88,30 +89,14 @@ export function useAssuranceData() {
     };
   }, [dossiers, assurances, filtrerDossiers]);
 
-  // Export dossiers CSV
   const exporterDossiers = useCallback((filtres?: FiltresRemboursement) => {
     const base = filtres ? filtrerDossiers(filtres) : dossiers;
-    exportToCSV(
-      base as any,
-      `dossiers_remboursement_${new Date().toISOString().split('T')[0]}`,
-      {
-        id: 'ID',
-        reference: 'Référence',
-        assuranceId: 'Assurance',
-        assureId: 'Assuré',
-        venteId: 'Vente',
-        dateSoumission: 'Soumission',
-        periodeDebut: 'Période début',
-        periodeFin: 'Période fin',
-        montantTotal: 'Montant total',
-        montantCouvert: 'Montant couvert',
-        montantPayeClient: 'Part client',
-        montantRembourse: 'Remboursé',
-        statut: 'Statut',
-        commentaire: 'Commentaire',
-      }
-    );
-  }, [dossiers, filtrerDossiers]);
+    return downloadExcel('Dossiers-'+new Date().toISOString().slice(0,10),[{
+      name:'Dossiers',headers:['Référence','Compagnie','Assuré','Vente','Soumission','Début','Fin','Total','Couvert','Part client','Remboursé','Statut','Commentaire'],
+      rows:base.map(d=>[d.reference,assurances.find(a=>a.id===d.assuranceId)?.nom,d.assureId,d.venteId,excelDay(d.dateSoumission),excelDay(d.periodeDebut),excelDay(d.periodeFin),d.montantTotal,d.montantCouvert,d.montantPayeClient,d.montantRembourse,d.statut,d.commentaire]),
+      money:[7,8,9,10],sums:[7,8,9,10]
+    }])
+  }, [dossiers, filtrerDossiers, assurances]);
 
   return {
     // Données

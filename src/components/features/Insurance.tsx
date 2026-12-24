@@ -31,6 +31,7 @@ type Quote = {
   part: number;
   taux: number;
   tiers: boolean;
+  motif?: string;
   bon: boolean;
   ordonnance: boolean;
   base: number;
@@ -111,6 +112,7 @@ export function CoveragePicker({
       part: c && tiers ? c.part : 0,
       ready:
         !!c &&
+        !!v.mode &&
         (!tiers ||
           (c.tiers &&
             (!c.bon || !!v.bon.trim()) &&
@@ -138,7 +140,9 @@ export function CoveragePicker({
               onChange={(e) =>
                 change({
                   assureId: e.target.value,
-                  mode: 'direct',
+                  mode: options.find((c) => c.id === e.target.value)?.tiers
+                    ? 'tiers'
+                    : '',
                   bon: '',
                   ordonnance: '',
                 })
@@ -160,8 +164,15 @@ export function CoveragePicker({
                 value={value.mode}
                 onChange={(e) => change({ mode: e.target.value })}
               >
+                <option disabled value="">
+                  Choisir le règlement
+                </option>
                 <option value="direct">Le patient avance la totalité</option>
-                {policy.tiers && <option value="tiers">Tiers payant</option>}
+                {policy.tiers && (
+                  <option value="tiers">
+                    Tiers payant · le client paie sa part
+                  </option>
+                )}
               </select>
               {value.mode === 'tiers' ? (
                 <>
@@ -188,18 +199,61 @@ export function CoveragePicker({
                   {!value.ready && (
                     <p>Renseignez les références obligatoires (*).</p>
                   )}
-                  <p>Part assurance · {fcfa(value.part)}</p>
+                  <div className="rounded-xl bg-emerald-50 p-3 text-sm space-y-2">
+                    <p className="flex justify-between gap-3">
+                      <span>Assurance · {policy.taux} %</span>
+                      <b>{fcfa(value.part)}</b>
+                    </p>
+                    <p className="flex justify-between gap-3">
+                      <span>
+                        Client · {Number((100 - policy.taux).toFixed(4))} %
+                      </span>
+                      <b>
+                        {fcfa(
+                          policy.base -
+                            Math.round((policy.base * policy.taux) / 100),
+                        )}
+                      </b>
+                    </p>
+                    {Math.round((policy.base * policy.taux) / 100) >
+                      value.part && (
+                      <p className="flex justify-between gap-3">
+                        <span>Dépassement du plafond</span>
+                        <b>
+                          {fcfa(
+                            Math.round((policy.base * policy.taux) / 100) -
+                              value.part,
+                          )}
+                        </b>
+                      </p>
+                    )}
+                    {total > policy.base && (
+                      <p className="flex justify-between gap-3">
+                        <span>
+                          Hors couverture, timbre inclus si applicable
+                        </span>
+                        <b>{fcfa(total - policy.base)}</b>
+                      </p>
+                    )}
+                  </div>
                 </>
               ) : (
                 <p>
-                  Le patient demande son remboursement à l’assureur.
-                  {!policy.tiers &&
-                    ' Tiers payant indisponible pour cette vente.'}
+                  {!policy.tiers && (
+                    <strong className="block text-amber-800">
+                      {policy.motif ||
+                        'Tiers payant indisponible pour cette vente.'}
+                    </strong>
+                  )}
+                  {value.mode === 'direct' &&
+                    'Le patient avance la totalité et demande son remboursement à l’assureur.'}
                 </p>
               )}
-              <p className="text-lg font-bold">
-                À encaisser · {fcfa(total - value.part)}
-              </p>
+              {value.mode && (
+                <p className="rounded-xl bg-emerald-900 p-3 text-lg font-bold text-white">
+                  À encaisser du client · {fcfa(total - value.part)}
+                </p>
+              )}
             </>
           )}
         </>
@@ -207,7 +261,8 @@ export function CoveragePicker({
     </section>
   );
 }
-type Policy = {
+export type Policy = {
+  jourArrete: number | null;
   id: string;
   nom: string;
   convention: string;
@@ -219,7 +274,7 @@ type Policy = {
   bonObligatoire: boolean;
   ordonnanceObligatoire: boolean;
 };
-export function Conventions() {
+export function Conventions({ companyId }: { companyId?: string }) {
   const [data, set] = useState<{
       assurances: Policy[];
       articles: { id: string; nom: string }[];
@@ -237,7 +292,11 @@ export function Conventions() {
           edit(undefined);
           msg('');
           insurance('?conventions')
-            .then(set)
+            .then((d) => {
+              set(d);
+              edit(d.assurances.find((a: Policy) => a.id === companyId));
+              search('');
+            })
             .catch((e) => msg(e.message));
         }}
       >
@@ -272,7 +331,11 @@ export function Conventions() {
               onSubmit={async (e) => {
                 e.preventDefault();
                 try {
-                  await insurance('', { ...policy, action: 'convention' });
+                  await insurance('', {
+                    ...policy,
+                    convention: policy.convention || '',
+                    action: 'convention',
+                  });
                   toggle(false);
                 } catch (error) {
                   msg((error as Error).message);
@@ -317,6 +380,29 @@ export function Conventions() {
                   />
                 </label>
               </div>
+              <label className="grid">
+                Jour d’arrêté mensuel
+                <select
+                  value={policy.jourArrete ?? ''}
+                  onChange={(e) =>
+                    edit({
+                      ...policy,
+                      jourArrete: Number(e.target.value) || null,
+                    })
+                  }
+                >
+                  <option value="">Non défini</option>
+                  {Array.from({ length: 31 }, (_, i) => (
+                    <option key={i} value={i + 1}>
+                      {i === 30 ? 'Fin du mois' : i + 1}
+                    </option>
+                  ))}
+                </select>
+                <small>
+                  Si ce jour n’existe pas, l’arrêté tombe le dernier jour du
+                  mois.
+                </small>
+              </label>
               <label className="grid">
                 Plafond par vente (FCFA)
                 <input
