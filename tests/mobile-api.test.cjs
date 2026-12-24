@@ -188,7 +188,7 @@ test('SFE 26 — 2 products + 1 tax group L stamp, without stock movement for th
  const r=router({vente:{findUnique:async()=>null,findFirst:async()=>({id:'v',statut:'en_cours'})},medicament:{findMany:async()=>products}},
  {'@/lib/business/sales':{createSale:async req=>{
  const b=await req.json();calls++;assert.equal(b.total,7200);assert.equal(b.items.length,2);
- assert.deepEqual(duty.mobileStampItem(b.sousTotal),{...timbre,name:'Timbre'});return Response.json({id:'v'});}}});
+ assert.deepEqual(duty.mobileStampItem(b.sousTotal),{...timbre,name:'Droit de timbre fiscal'});return Response.json({id:'v'});}}});
  assert.equal((await request(r,'ventes','POST',{...fixture,items,timbre})).status,202);
  for(const bad of [{price:100},{quantity:2},{taxGroup:'A'}])
  assert.ok((await request(r,'ventes','POST',{...fixture,items,timbre:{...timbre,...bad}})).status>=400);

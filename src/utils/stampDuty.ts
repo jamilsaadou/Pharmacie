@@ -17,12 +17,13 @@ export function computeStampDuty(baseTotal: number, threshold: number, amount: n
 }
 
 // Prices are integer FCFA. The threshold for computeStampDuty is inclusive.
+export const STAMP_LABEL = 'Droit de timbre fiscal';
 export const mobileStamp = { threshold: 5001, amount: 200, code:'TIMBRE', taxGroup:'L', quantity:1 } as const;
 
 export function mobileStampItem(net: number) {
   const {threshold,amount,code,taxGroup,quantity}=mobileStamp;
   const price=computeStampDuty(net,threshold,amount);
-  return price ? {code,taxGroup,quantity,price,name:'Timbre'} : null;
+  return price ? {code,taxGroup,quantity,price,name:STAMP_LABEL} : null;
 }
 
 export function matchesStampTotals(totals: {hal?:number;val?:number;tal?:number;tl?:number}, price:number) {

@@ -5,14 +5,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireUser } from '@/lib/session';
 import { apiError } from '@/lib/api-error';
-import { creditSource, findCredits } from '@/lib/credit-notes';
+import { creditSource, findCredits, selectCreditLines } from '@/lib/credit-notes';
 import { buildReferenceFromCounters } from '@/utils/esecefReference';
 import { nextInvoiceNumber } from '@/lib/invoice-number';
 export async function GET(request:NextRequest){
  try{
   const user=await requireUser(false,'ventes');assertSalesAccess(user,'facture-avoir');const q=request.nextUrl.searchParams.get('q')?.trim()||'';
   const invoices=await prisma.factureESECeF.findMany({where:{statut:'certifiee',vente:{typeFacture:{in:['FV','EV']},...(q?{numeroFacture:{contains:q,mode:'insensitive'}}:{})}},include:{vente:{include:{items:true}}},orderBy:{dateCreation:'desc'},take:100});
-  const results=[];for(const invoice of invoices){try{const rec=JSON.parse(invoice.requestData);const ref=buildReferenceFromCounters(rec._security?.nim,rec._security?.counters);results.push(creditSource(invoice,ref?await findCredits(prisma,ref):[]));}catch{/* Incomplete historical snapshots cannot safely generate a credit. */}}
+  const results=[];for(const invoice of invoices){try{const rec=JSON.parse(invoice.requestData);const ref=buildReferenceFromCounters(rec._security?.nim,rec._security?.counters);const source=creditSource(invoice,ref?await findCredits(prisma,ref):[]);if(source.items.length)results.push(source);}catch{/* Incomplete historical snapshots cannot safely generate a credit. */}}
   return NextResponse.json(results);
  }catch(error){return apiError(error);}
 }
@@ -28,8 +28,8 @@ export async function POST(request:NextRequest){
    const credits=await findCredits(tx,reference);
    const duplicate=credits.find((credit:any)=>JSON.parse(credit.requestData)._creditOrigin?.requestKey===body.requestKey);
    if(duplicate)return {venteId:duplicate.venteId,numeroFacture:duplicate.numeroFacture,total:duplicate.vente.total,reference};
-   const source=creditSource(invoice,credits);const seen=new Set();
-   const selected=body.lines.map((line:any)=>{if(!Number.isInteger(line.index)||seen.has(line.index)||!Number.isInteger(line.quantity)||line.quantity<=0)throw new Error('Articles ou quantités d’avoir invalides.');seen.add(line.index);const item=source.items[line.index];if(!item||line.quantity>item.remaining)throw new Error('Quantité supérieure au solde de la facture d’origine.');return {...item,quantity:line.quantity};});
+   const source=creditSource(invoice,credits);
+   const selected=selectCreditLines(source,body.lines);
    const groups:Record<string,number>={};for(const item of selected)groups[item.taxGroup]=(groups[item.taxGroup]||0)+item.price*item.quantity;
    let total=0,tva=0;for(const [group,amount]of Object.entries(groups)){const rate=source.taxRates?.[group.toLowerCase()];if(!Number.isFinite(rate))throw new Error('Taux fiscal historique absent.');const ttc=source.mode==='ht'?Math.round(amount*(1+rate/100)):amount;const ht=source.mode==='ht'?amount:Math.round(ttc/(1+rate/100));total+=ttc;tva+=ttc-ht;}
    if(source.isb){const isbRate=source.taxRates?.[`isb${source.isb}`];if(!Number.isFinite(isbRate))throw Error('Taux ISB historique absent.');total+=Math.round(total*isbRate/100);}

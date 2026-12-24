@@ -8,7 +8,7 @@ import { ESECeFService } from '@/lib/esecef.service';
 import { TokenCrypto } from '@/lib/token-crypto';
 import { InvoiceRequestDataDto, ItemDto, PaymentDto, InvoiceType, ApiInvoiceType, TaxGroup, ISBGroup } from '@/types/esecef';
 import { validateInvoiceData, requiresOriginalReference } from '@/utils/invoiceTypeUtils';
-import { computeStampDuty, mobileStampItem, matchesStampTotals } from '@/utils/stampDuty';
+import { computeStampDuty, mobileStampItem, matchesStampTotals, STAMP_LABEL } from '@/utils/stampDuty';
 import { getStampDutyConfig } from '@/lib/stampDutyConfig';
 import { normalizeInvoiceReference } from '@/utils/esecefReference';
 import { prorateAmount, resolveDiscount, mobileShares, splitDiscountedLine } from '@/lib/discount';
@@ -321,7 +321,7 @@ export async function certifyVente(
     timbreAmount=computeStampDuty(baseTotal,threshold,amount);
   }
   if (timbreAmount>0 && !items.some(i=>i.code==='TIMBRE' && i.taxGroup==='L')) {
-    items.push(mobileLine ?? {code:'TIMBRE',name:'Timbre',price:ESECeFService.toApiAmount(timbreAmount),quantity:1,taxGroup:'L'});
+    items.push(mobileLine ?? {code:'TIMBRE',name:STAMP_LABEL,price:ESECeFService.toApiAmount(timbreAmount),quantity:1,taxGroup:'L'});
   }
 
   // Préparer le client

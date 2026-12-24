@@ -610,3 +610,18 @@ model SessionMobile {
   utilisateur Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
   @@index([utilisateurId, expiresAt])
 }
+
+// Lectures X et rapports A. Une extraction A par dates ne déplace pas la borne.
+model RapportLecture {
+  id String @id @default(uuid())
+  configurationId String
+  type String
+  periodique Boolean
+  debut DateTime
+  fin DateTime
+  genereePar String
+  donnees Json
+  dateCreation DateTime @default(now())
+
+  @@index([configurationId, type, fin])
+}

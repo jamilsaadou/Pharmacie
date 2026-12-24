@@ -1,470 +1,240 @@
 'use client';
-import React, { useCallback, useEffect, useState } from 'react';
-import { Printer, Lock, RefreshCw } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Printer, Lock, History, RefreshCw } from 'lucide-react';
 import { boundary } from '@/lib/activity';
-import './register.css';
-import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
-import type { SalesReport, ArticleReport } from '@/lib/reports';
-import { printSalesReport, printArticleReport } from '@/utils/printReport';
+import {
+  dateTime,
+  title,
+  presentation,
+  printReport,
+  type Paper,
+  type Report,
+  type Section,
+} from '@/utils/printReport';
+import './register.css';
 
-type Tab = 'x' | 'z' | 'a';
-
-const fcfa = (n: number) => Math.round(n).toLocaleString('fr-FR') + ' FCFA';
-const dt = (iso: string) => {
-  const d = new Date(iso);
-  return isNaN(d.getTime())
-    ? iso
-    : d.toLocaleString('fr-FR', {
-        timeZone: 'Africa/Niamey',
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+const tabs = { X: 'X · Ventes', Z: 'Z · Clôtures', A: 'A · Articles' };
+type Kind = keyof typeof tabs;
+type Entry = {
+  id: string;
+  numero?: number;
+  periodique?: boolean;
+  genereePar: string;
+  debut: string;
+  fin: string;
+  dateCreation: string;
 };
-
-async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, { cache: 'no-store', ...init });
-  const data = await res.json();
-  if (!res.ok)
-    throw new Error(data.error || 'Erreur lors de la génération du rapport.');
-  return data as T;
+async function fetchJson<T>(url: string, method = 'GET'): Promise<T> {
+  const response = await fetch('/api/rapports/' + url, {
+    method,
+    cache: 'no-store',
+  });
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error || 'Rapport indisponible.');
+  return result;
 }
-
-function Notice({ message }: { message: string }) {
+function DataTable({ section: s }: { section: Section }) {
+  const [query, search] = useState(''),
+    [page, go] = useState(0);
+  const rows = query
+    ? s.rows.filter((row) =>
+        row.join(' ').toLowerCase().includes(query.toLowerCase()),
+      )
+    : s.rows;
   return (
-    <div
-      role="alert"
-      className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
-    >
-      {message}
-    </div>
-  );
-}
-
-function Kpi({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="reg-kpi">
-      <p className="text-xs uppercase tracking-wide text-slate-500">{label}</p>
-      <p className="mt-1 text-xl font-semibold text-slate-900">{value}</p>
-    </div>
-  );
-}
-
-function SalesPreview({ report }: { report: SalesReport }) {
-  return (
-    <div className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi
-          label="Période"
-          value={
-            <span className="text-sm">
-              {dt(report.debut)} → {dt(report.fin)}
-            </span>
-          }
-        />
-        <Kpi label="Factures certifiées" value={report.nombreFactures} />
-        <Kpi
-          label="Réductions commerciales"
-          value={fcfa(report.reductionsCommerciales)}
-        />
-        <Kpi
-          label="Ventes incomplètes"
-          value={report.nombreVentesIncompletes}
-        />
-      </div>
-
-      <div>
-        <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-600">
-          Par type de facture et groupe de taxation
-        </h3>
-        <div className="reg-box reg-scroll" tabIndex={0}>
-          <table className="w-full text-sm">
-            <thead>
-              <tr>
-                <th className="px-3 py-2 text-left font-medium">Type</th>
-                <th className="px-3 py-2 text-center font-medium">Groupe</th>
-                <th className="px-3 py-2 text-right font-medium">Taux</th>
-                <th className="px-3 py-2 text-right font-medium">
-                  Montant total
-                </th>
-                <th className="px-3 py-2 text-right font-medium">Taxable</th>
-                <th className="px-3 py-2 text-right font-medium">Taxe</th>
-              </tr>
-            </thead>
-            <tbody>
-              {report.parTypeEtGroupe.length ? (
-                report.parTypeEtGroupe.map((r, i) => (
-                  <tr key={i} className="border-t border-slate-100">
-                    <td className="px-3 py-2">
-                      {r.type} — {r.typeLabel}
-                    </td>
-                    <td className="px-3 py-2 text-center">{r.groupe}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {r.taux}%
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {fcfa(r.montantTotal)}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {fcfa(r.montantTaxable)}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {fcfa(r.montantTaxe)}
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="px-3 py-4 text-center text-slate-500"
-                  >
-                    Aucune facture certifiée sur la période.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div className="grid gap-5 lg:grid-cols-2">
-        <div>
-          <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-600">
-            Nombre de factures par type
-          </h3>
-          <div className="reg-box reg-scroll" tabIndex={0}>
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  <th className="px-3 py-2 text-left font-medium">Type</th>
-                  <th className="px-3 py-2 text-right font-medium">Nombre</th>
-                  <th className="px-3 py-2 text-right font-medium">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.parType.map((t) => (
-                  <tr key={t.type} className="border-t border-slate-100">
-                    <td className="px-3 py-2">
-                      {t.type}
-                      {t.estAvoir ? ' (avoir)' : ''}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {t.nombre}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {fcfa(t.montantTotal)}
-                    </td>
-                  </tr>
-                ))}
-                {!report.parType.length && (
-                  <tr>
-                    <td
-                      colSpan={3}
-                      className="px-3 py-4 text-center text-slate-500"
-                    >
-                      —
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-        <div>
-          <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-600">
-            Totaux par mode de paiement
-          </h3>
-          <div className="reg-box reg-scroll" tabIndex={0}>
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  <th className="px-3 py-2 text-left font-medium">Mode</th>
-                  <th className="px-3 py-2 text-right font-medium">Montant</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.parPaiement.map((p) => (
-                  <tr key={p.mode} className="border-t border-slate-100">
-                    <td className="px-3 py-2">{p.libelle}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {fcfa(p.montant)}
-                    </td>
-                  </tr>
-                ))}
-                {!report.parPaiement.length && (
-                  <tr>
-                    <td
-                      colSpan={2}
-                      className="px-3 py-4 text-center text-slate-500"
-                    >
-                      —
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <div className="reg-net grid gap-3 sm:grid-cols-3">
-        <Kpi
-          label="Total taxable net (HT)"
-          value={fcfa(report.totaux.montantTaxableNet)}
-        />
-        <Kpi
-          label="Total taxe nette (TVA)"
-          value={fcfa(report.totaux.montantTaxeNet)}
-        />
-        <Kpi
-          label="Total net (TTC)"
-          value={fcfa(report.totaux.montantTotalNet)}
-        />
-      </div>
-    </div>
-  );
-}
-
-function ArticlePreview({ report }: { report: ArticleReport }) {
-  const [query, setQuery] = useState('');
-  const [page, setPage] = useState(1);
-  const rows = report.articles.filter((a) =>
-    (a.code + ' ' + a.nom).toLowerCase().includes(query.trim().toLowerCase()),
-  );
-  const pages = Math.max(1, Math.ceil(rows.length / 25));
-  const current = Math.min(page, pages);
-
-  return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Kpi
-          label="Période"
-          value={
-            <span className="text-sm">
-              {new Date(report.debut).getTime() === 0
-                ? 'Début de l’activité'
-                : new Date(report.debut).toLocaleDateString('fr-FR', {
-                    timeZone: 'Africa/Niamey',
-                  })}{' '}
-              →{' '}
-              {new Date(report.fin).toLocaleDateString('fr-FR', {
-                timeZone: 'Africa/Niamey',
-              })}
-            </span>
-          }
-        />
-        <Kpi label="Articles" value={report.nombreArticles} />
-      </div>
+    <section className="reg-box">
       <div className="reg-bar">
-        <input
-          aria-label="Rechercher un article"
-          placeholder="Code ou désignation"
-          type="search"
-          value={query}
-          onChange={(e) => {
-            setPage(1);
-            setQuery(e.target.value);
-          }}
-        />
-        <div className="flex items-center gap-3">
-          <button disabled={current === 1} onClick={() => setPage(current - 1)}>
-            Précédent
-          </button>
-          {current} / {pages}
-          <button
-            disabled={current === pages}
-            onClick={() => setPage(current + 1)}
-          >
-            Suivant
-          </button>
-        </div>
+        <b>{s.title}</b>
+        {s.rows.length > 10 && (
+          <input
+            placeholder="Rechercher…"
+            aria-label={'Filtrer ' + s.title}
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              go(0);
+            }}
+          />
+        )}
       </div>
-      <div className="reg-box reg-scroll" tabIndex={0}>
-        <table className="w-full text-sm">
+      <div className="reg-scroll">
+        <table>
           <thead>
             <tr>
-              <th className="px-3 py-2 text-left font-medium">Code</th>
-              <th className="px-3 py-2 text-left font-medium">Désignation</th>
-              <th className="px-3 py-2 text-right font-medium">Prix unit.</th>
-              <th className="px-3 py-2 text-right font-medium">Taux</th>
-              <th className="px-3 py-2 text-right font-medium">Vendue</th>
-              <th className="px-3 py-2 text-right font-medium">Retournée</th>
-              <th className="px-3 py-2 text-right font-medium">En stock</th>
+              {s.headers.map((h, i) => (
+                <th key={h} className={i ? 'text-right' : ''}>
+                  {h}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
-            {rows.length ? (
-              rows.slice((current - 1) * 25, current * 25).map((a, i) => (
-                <tr key={i} className="border-t border-slate-100">
-                  <td className="px-3 py-2">{a.code}</td>
-                  <td className="px-3 py-2">{a.nom}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">
-                    {fcfa(a.prixUnitaire)}
+            {rows.slice(page * 25, page * 25 + 25).map((row, i) => (
+              <tr key={i}>
+                {row.map((v, j) => (
+                  <td className={j ? 'text-right' : 'font-medium'} key={j}>
+                    {v}
                   </td>
-                  <td className="px-3 py-2 text-right tabular-nums">
-                    {a.tauxImpot}%
-                  </td>
-                  <td className="px-3 py-2 text-right tabular-nums">
-                    {a.quantiteVendue}
-                  </td>
-                  <td className="px-3 py-2 text-right tabular-nums">
-                    {a.quantiteRetournee}
-                  </td>
-                  <td className="px-3 py-2 text-right tabular-nums">
-                    {a.quantiteStock === null ? '—' : a.quantiteStock}
-                  </td>
-                </tr>
-              ))
-            ) : (
+                ))}
+              </tr>
+            ))}
+            {!rows.length && (
               <tr>
-                <td
-                  colSpan={7}
-                  className="px-3 py-4 text-center text-slate-500"
-                >
-                  Aucun article pour ces critères.
+                <td colSpan={s.headers.length}>
+                  {query ? 'Aucun résultat' : 'Aucune opération sur la période'}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
-    </div>
+      {s.note && <p className="px-4 py-3 text-sm text-slate-600">{s.note}</p>}
+      {rows.length > 25 && (
+        <div className="reg-bar">
+          <button disabled={!page} onClick={() => go(page - 1)}>
+            Précédent
+          </button>
+          {page + 1} / {Math.ceil(rows.length / 25)}
+          <button
+            disabled={(page + 1) * 25 >= rows.length}
+            onClick={() => go(page + 1)}
+          >
+            Suivant
+          </button>
+        </div>
+      )}
+    </section>
   );
 }
-
-interface ZHistorique {
-  id: string;
-  numero: number;
-  debut: string;
-  fin: string;
-  genereePar: string;
-  dateCreation: string;
+function Preview({ report: r, preview }: { report: Report; preview: boolean }) {
+  const [paper, setPaper] = useState<Paper>('A4');
+  const { sections, kpis } = useMemo(() => presentation(r), [r]);
+  return (
+    <>
+      <section className="reg-box">
+        <div className="reg-bar">
+          <div>
+            <b>
+              {preview ? 'Aperçu · ' : ''}
+              {title(r)}
+            </b>
+            <p className="mt-1">
+              {dateTime(r.debut)} → {dateTime(r.fin)}
+            </p>
+          </div>
+          {!preview && (
+            <div className="flex flex-wrap gap-2">
+              <select
+                aria-label="Papier"
+                value={paper}
+                onChange={(e) => setPaper(e.target.value as Paper)}
+              >
+                <option>A4</option>
+                <option value="58">Ticket 58 mm</option>
+                <option value="80">Ticket 80 mm</option>
+              </select>
+              <button onClick={() => printReport(r, paper)}>
+                <Printer size={16} />
+                Imprimer
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="border-t border-emerald-100 px-4 py-3 text-sm text-slate-600">
+          {r.meta.nomCommercial} · NIF {r.meta.nif} · ISF {r.meta.isf} · Généré
+          le {dateTime(r.meta.dateGeneration)}
+        </div>
+      </section>
+      <div className="reg-net grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {kpis.map(([k, v]) => (
+          <div key={k} className="reg-kpi">
+            <p className="text-sm text-slate-600">{k}</p>
+            <p className="mt-2 text-xl font-bold">{v}</p>
+          </div>
+        ))}
+      </div>
+      {sections.map((s) => (
+        <DataTable section={s} key={s.title} />
+      ))}
+    </>
+  );
 }
-
 export default function ReportsManagement() {
-  const [tab, setTab] = useState<Tab>('x');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  // X
-  const [xMode, setXMode] = useState<'quotidien' | 'periode'>('quotidien');
-  const [xDebut, setXDebut] = useState('');
-  const [xFin, setXFin] = useState('');
-  const [xReport, setXReport] = useState<SalesReport | null>(null);
-
-  // Z
-  const [zPreview, setZPreview] = useState<SalesReport | null>(null);
-  const [zHistorique, setZHistorique] = useState<ZHistorique[]>([]);
-  const [moreZ, setMoreZ] = useState(false);
-  const [confirmZ, setConfirmZ] = useState(false);
-  const [closing, setClosing] = useState(false);
-
-  // A
-  const [aDebut, setADebut] = useState('');
-  const [aFin, setAFin] = useState('');
-  const [aReport, setAReport] = useState<ArticleReport | null>(null);
-
-  const loadZ = useCallback(async () => {
-    setLoading(true);
+  const [kind, setKind] = useState<Kind>('X'),
+    [custom, setCustom] = useState(false);
+  const [from, setFrom] = useState(''),
+    [to, setTo] = useState('');
+  const [report, setReport] = useState<Report | null>(null),
+    [preview, setPreview] = useState(false);
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState(''),
+    [confirm, setConfirm] = useState(false);
+  const [history, setHistory] = useState(false),
+    [entries, setEntries] = useState<Entry[]>([]),
+    [page, setPage] = useState(0);
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
     setError('');
     try {
-      const [preview, historique] = await Promise.all([
-        fetchJson<SalesReport>('/api/rapports/z'),
-        fetchJson<ZHistorique[]>('/api/rapports/z/historique'),
-      ]);
-      setZPreview(preview);
-      setZHistorique(historique);
-      setMoreZ(historique.length === 50);
+      await action();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erreur.');
+      setError(e instanceof Error ? e.message : 'Opération impossible.');
     } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (tab === 'z' && !zPreview) void loadZ();
-  }, [tab, zPreview, loadZ]);
-
-  async function olderZ() {
-    setLoading(true);
-    setError('');
-    try {
-      const next = await fetchJson<ZHistorique[]>(
-        '/api/rapports/z/historique?before=' +
-          zHistorique[zHistorique.length - 1].numero,
-      );
-      setZHistorique([...zHistorique, ...next]);
-      setMoreZ(next.length === 50);
-    } catch {
-      setError('Historique indisponible. Actualisez les clôtures.');
-    } finally {
-      setLoading(false);
+      setBusy(false);
+      setConfirm(false);
     }
   }
-
-  const generateX = async () => {
-    setLoading(true);
+  function reset() {
+    setReport(null);
     setError('');
-    setXReport(null);
-    try {
-      const params = new URLSearchParams({ mode: xMode });
-      if (xMode === 'periode') {
-        params.set('debut', boundary(xDebut).toISOString());
-        params.set('fin', boundary(xFin, true).toISOString());
-      }
-      setXReport(await fetchJson<SalesReport>(`/api/rapports/x?${params}`));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erreur.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const generateA = async () => {
-    setAReport(null);
-    setLoading(true);
-    setError('');
-    try {
-      const params = new URLSearchParams();
-      if (aDebut) params.set('debut', boundary(aDebut).toISOString());
-      if (aFin) params.set('fin', boundary(aFin, true).toISOString());
-      setAReport(await fetchJson<ArticleReport>(`/api/rapports/a?${params}`));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erreur.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const doCloseZ = async () => {
-    setClosing(true);
-    setError('');
-    try {
-      const report = await fetchJson<SalesReport>('/api/rapports/z', {
-        method: 'POST',
+    setPreview(false);
+  }
+  useEffect(() => {
+    if (!history && kind !== 'Z') return;
+    let live = true;
+    setBusy(true);
+    const load = history
+      ? fetchJson<Entry[]>('historique?type=' + kind + '&page=' + page)
+      : fetchJson<Report>('z');
+    load
+      .then((value) => {
+        if (!live) return;
+        if (Array.isArray(value)) setEntries(value);
+        else {
+          setReport(value);
+          setPreview(true);
+        }
+      })
+      .catch((e) => {
+        if (live) setError(e.message);
+      })
+      .finally(() => {
+        if (live) setBusy(false);
       });
-      setXReport(null);
-      setConfirmZ(false);
-      printSalesReport(report);
-      await loadZ();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erreur.');
-    } finally {
-      setClosing(false);
-    }
-  };
-
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'x', label: 'X · Ventes' },
-    { id: 'z', label: 'Z · Clôtures' },
-    { id: 'a', label: 'A · Articles' },
-  ];
-
+    return () => {
+      live = false;
+    };
+  }, [kind, history, page]);
+  function generate(close = false) {
+    void run(async () => {
+      const params = new URLSearchParams();
+      if (kind === 'Z') {
+        if (close && report?.type === 'Z')
+          params.set('numero', String(report.numeroZ));
+      } else if (custom) {
+        params.set('mode', 'periode');
+        params.set('debut', boundary(from).toISOString());
+        params.set('fin', boundary(to, true).toISOString());
+      }
+      const result = await fetchJson<Report>(
+        kind.toLowerCase() + '?' + params,
+        kind === 'Z' && !close ? 'GET' : 'POST',
+      );
+      setReport(result);
+      setPreview(kind === 'Z' && !close);
+    });
+  }
   return (
     <div className="register space-y-5">
       <header className="reg-title">
@@ -474,254 +244,253 @@ export default function ReportsManagement() {
         </div>
         <span className="text-sm">FCFA · Heure de Niamey</span>
       </header>
-
       <div className="reg-tabs">
-        {tabs.map((t) => (
+        {(Object.keys(tabs) as Kind[]).map((k) => (
           <button
-            key={t.id}
+            key={k}
+            aria-pressed={kind === k}
+            disabled={busy}
             onClick={() => {
-              setTab(t.id);
-              setError('');
+              if (k === kind) return;
+              reset();
+              setCustom(false);
+              setPage(0);
+              setEntries([]);
+              setKind(k);
             }}
-            aria-pressed={tab === t.id}
-            disabled={loading || closing}
           >
-            {t.label}
+            {tabs[k]}
           </button>
         ))}
+        <button
+          className="ml-auto"
+          disabled={busy}
+          aria-pressed={history}
+          onClick={() => {
+            reset();
+            setPage(0);
+            setEntries([]);
+            setHistory(!history);
+          }}
+        >
+          <History size={16} />
+          {history ? 'Retour aux rapports' : 'Historique'}
+        </button>
       </div>
-
-      {error && <Notice message={error} />}
-
-      {tab === 'x' && (
-        <div className="space-y-5">
-          <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
-            <label className="text-sm">
-              <span className="mb-1 block text-slate-600">Portée</span>
-              <select
-                value={xMode}
-                disabled={loading}
-                onChange={(e) => {
-                  setXReport(null);
-                  setXMode(e.target.value as 'quotidien' | 'periode');
-                }}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              >
-                <option value="quotidien">
-                  Quotidien (depuis le dernier Z)
-                </option>
-                <option value="periode">Période choisie</option>
-              </select>
-            </label>
-            {xMode === 'periode' && (
-              <>
-                <label className="text-sm">
-                  <span className="mb-1 block text-slate-600">Du</span>
-                  <input
-                    type="date"
-                    value={xDebut}
-                    disabled={loading}
-                    onChange={(e) => {
-                      setXReport(null);
-                      setXDebut(e.target.value);
-                    }}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </label>
-                <label className="text-sm">
-                  <span className="mb-1 block text-slate-600">Au</span>
-                  <input
-                    type="date"
-                    value={xFin}
-                    disabled={loading}
-                    onChange={(e) => {
-                      setXReport(null);
-                      setXFin(e.target.value);
-                    }}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </label>
-              </>
-            )}
-            <Button
-              onClick={generateX}
-              loading={loading}
-              disabled={xMode === 'periode' && (!xDebut || !xFin)}
-            >
-              Générer
-            </Button>
-            {xReport && (
-              <Button
-                variant="outline"
-                onClick={() => printSalesReport(xReport)}
-              >
-                <Printer size={16} className="mr-1" />
-                Imprimer
-              </Button>
-            )}
-          </div>
-          {!xReport && !loading && !error && (
-            <div className="reg-box reg-bar">
-              Générez le rapport pour consulter les ventes et les encaissements.
-            </div>
-          )}
-          {xReport && <SalesPreview report={xReport} />}
-        </div>
+      {error && (
+        <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-900">
+          {error}
+        </p>
       )}
-
-      {tab === 'z' && (
-        <div className="space-y-5">
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
-            <p className="flex-1 text-sm text-amber-800">
-              Le Z-rapport <strong>clôture définitivement</strong> la période en
-              cours et devient le point de départ du prochain X quotidien et du
-              prochain Z. Vérifiez l’aperçu avant de clôturer.
-            </p>
-            <Button variant="outline" onClick={loadZ} loading={loading}>
-              <RefreshCw size={16} className="mr-1" />
-              Rafraîchir
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => setConfirmZ(true)}
-              disabled={!zPreview || loading || closing || !!error}
-            >
-              <Lock size={16} className="mr-1" />
-              Clôturer la période (Z)
-            </Button>
+      {history ? (
+        <section className="reg-box">
+          <div className="reg-bar">
+            <b>Historique · {tabs[kind]}</b>
+            <span>Page {page + 1}</span>
           </div>
-          {zPreview && (
-            <>
-              <p className="text-sm text-slate-600">
-                Prochaine clôture : <strong>Z n° {zPreview.numeroZ}</strong>
-                {zPreview.dernierZ
-                  ? ` · dernier Z n° ${zPreview.dernierZ.numero} le ${dt(zPreview.dernierZ.fin)}`
-                  : ' · aucune clôture antérieure'}
-              </p>
-              <SalesPreview report={zPreview} />
-            </>
-          )}
-          {zHistorique.length > 0 && (
-            <div>
-              <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-600">
-                Historique des clôtures Z
-              </h3>
-              <div className="reg-box reg-scroll" tabIndex={0}>
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr>
-                      <th className="px-3 py-2 text-left font-medium">N°</th>
-                      <th className="px-3 py-2 text-left font-medium">
-                        Période
-                      </th>
-                      <th className="px-3 py-2 text-left font-medium">
-                        Clôturée par
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {zHistorique.map((z) => (
-                      <tr key={z.id} className="border-t border-slate-100">
-                        <td className="px-3 py-2">{z.numero}</td>
-                        <td className="px-3 py-2">
-                          {dt(z.debut)} → {dt(z.fin)}
-                        </td>
-                        <td className="px-3 py-2">{z.genereePar}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {moreZ && (
-                <Button
-                  variant="outline"
-                  disabled={loading || closing}
-                  onClick={olderZ}
+          <div className="reg-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Rapport</th>
+                  <th>Généré le</th>
+                  <th>Période</th>
+                  <th>Opérateur</th>
+                  <th>Document</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entries.map((e) => (
+                  <tr key={e.id}>
+                    <td>
+                      <span className="reg-pill">
+                        {kind}{' '}
+                        {e.numero
+                          ? 'n° ' + e.numero
+                          : e.periodique
+                            ? 'périodique'
+                            : ''}
+                      </span>
+                    </td>
+                    <td>{dateTime(e.dateCreation)}</td>
+                    <td>
+                      {dateTime(e.debut)}
+                      <small>au {dateTime(e.fin)}</small>
+                    </td>
+                    <td>{e.genereePar}</td>
+                    <td>
+                      <button
+                        className="font-semibold text-emerald-800"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            setReport(
+                              await fetchJson<Report>(
+                                'historique?type=' +
+                                  kind +
+                                  '&id=' +
+                                  encodeURIComponent(e.id),
+                              ),
+                            );
+                            setPreview(false);
+                          })
+                        }
+                      >
+                        Consulter
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {!busy && !entries.length && (
+                  <tr>
+                    <td colSpan={5}>Aucun rapport archivé sur cette page.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="reg-bar">
+            <button
+              disabled={busy || !page}
+              onClick={() => {
+                reset();
+                setPage(page - 1);
+              }}
+            >
+              Précédent
+            </button>
+            <button
+              disabled={busy || entries.length < 25}
+              onClick={() => {
+                reset();
+                setPage(page + 1);
+              }}
+            >
+              Suivant
+            </button>
+          </div>
+        </section>
+      ) : (
+        <section className="reg-box">
+          <div className="reg-tools">
+            {kind === 'Z' ? (
+              <>
+                <button disabled={busy} onClick={() => generate()}>
+                  <RefreshCw size={16} />
+                  Actualiser l’aperçu
+                </button>
+                {preview && (
+                  <button
+                    aria-pressed="true"
+                    disabled={busy}
+                    onClick={() => setConfirm(true)}
+                  >
+                    <Lock size={16} />
+                    Clôturer la période
+                  </button>
+                )}
+                {!preview && report && <strong>Clôture enregistrée</strong>}
+              </>
+            ) : (
+              <>
+                <label>
+                  Période
+                  <select
+                    disabled={busy}
+                    value={custom ? 'dates' : 'auto'}
+                    onChange={(e) => {
+                      reset();
+                      setCustom(e.target.value === 'dates');
+                    }}
+                  >
+                    <option value="auto">
+                      {kind === 'A'
+                        ? 'Depuis le dernier A'
+                        : 'Quotidien depuis le dernier Z'}
+                    </option>
+                    <option value="dates">Dates personnalisées</option>
+                  </select>
+                </label>
+                {custom && (
+                  <>
+                    <label>
+                      Du
+                      <input
+                        type="date"
+                        disabled={busy}
+                        value={from}
+                        onChange={(e) => {
+                          reset();
+                          setFrom(e.target.value);
+                        }}
+                      />
+                    </label>
+                    <label>
+                      Au
+                      <input
+                        type="date"
+                        disabled={busy}
+                        value={to}
+                        onChange={(e) => {
+                          reset();
+                          setTo(e.target.value);
+                        }}
+                      />
+                    </label>
+                  </>
+                )}
+                <button
+                  aria-pressed="true"
+                  disabled={busy || (custom && (!from || !to || from > to))}
+                  onClick={() => generate()}
                 >
-                  Clôtures précédentes
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {tab === 'a' && (
-        <div className="space-y-5">
-          <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
-            <label className="text-sm">
-              <span className="mb-1 block text-slate-600">Du (optionnel)</span>
-              <input
-                type="date"
-                value={aDebut}
-                disabled={loading}
-                onChange={(e) => {
-                  setAReport(null);
-                  setADebut(e.target.value);
-                }}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </label>
-            <label className="text-sm">
-              <span className="mb-1 block text-slate-600">Au (optionnel)</span>
-              <input
-                type="date"
-                value={aFin}
-                disabled={loading}
-                onChange={(e) => {
-                  setAReport(null);
-                  setAFin(e.target.value);
-                }}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </label>
-            <Button onClick={generateA} loading={loading}>
-              Générer
-            </Button>
-            {aReport && (
-              <Button
-                variant="outline"
-                onClick={() => printArticleReport(aReport)}
-              >
-                <Printer size={16} className="mr-1" />
-                Imprimer
-              </Button>
-            )}
-          </div>
-          {aReport && <ArticlePreview report={aReport} />}
-        </div>
-      )}
-
-      <Modal
-        isOpen={confirmZ}
-        onClose={() => setConfirmZ(false)}
-        title="Clôturer la période (Z-rapport)"
-        size="md"
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-slate-700">
-            Cette action enregistre une clôture Z <strong>irréversible</strong>.
-            La période en cours sera figée et le rapport sera imprimé.
-            {zPreview && (
-              <>
-                {' '}
-                Elle couvre {zPreview.nombreFactures} facture(s) pour un total
-                net de <strong>{fcfa(zPreview.totaux.montantTotalNet)}</strong>.
+                  Générer le rapport {kind}
+                </button>
               </>
             )}
-          </p>
-          <div className="flex justify-end gap-3">
-            <Button
-              variant="outline"
-              onClick={() => setConfirmZ(false)}
-              disabled={closing}
-            >
-              Annuler
-            </Button>
-            <Button variant="danger" onClick={doCloseZ} loading={closing}>
-              Confirmer la clôture
-            </Button>
           </div>
+          {kind === 'A' && (
+            <p className="px-5 pb-4 text-sm text-slate-600">
+              {custom
+                ? 'Cette extraction ne change pas le début du prochain rapport A.'
+                : 'Chaque génération fixe le début du prochain rapport A. Utilisez l’historique pour réimprimer.'}
+            </p>
+          )}
+        </section>
+      )}
+      {busy && <p role="status">Chargement du rapport…</p>}
+      {report && (
+        <Preview
+          key={report.meta.dateGeneration}
+          report={report}
+          preview={preview}
+        />
+      )}
+      <Modal
+        isOpen={confirm}
+        onClose={() => {
+          if (!busy) setConfirm(false);
+        }}
+        title="Clôturer le rapport Z ?"
+      >
+        {report?.type === 'Z' && (
+          <p>
+            La clôture n° {report.numeroZ} est définitive. L’aperçu contient{' '}
+            {report.nombreFactures} facture(s). Les opérations certifiées entre
+            cet aperçu et la clôture seront aussi prises en compte.
+          </p>
+        )}
+        <div className="mt-5 flex justify-end gap-5">
+          <button disabled={busy} onClick={() => setConfirm(false)}>
+            Annuler
+          </button>
+          <button
+            className="rounded-lg bg-emerald-800 px-4 py-3 text-white"
+            disabled={busy}
+            onClick={() => generate(true)}
+          >
+            Confirmer la clôture
+          </button>
         </div>
       </Modal>
     </div>

@@ -16,10 +16,16 @@ export async function GET() {
   }
 }
 
-export async function POST() {
+export async function POST(req: Request) {
   try {
     const user = await requireUser(false, 'rapports');
-    return NextResponse.json(await closeZReport(actorName(user),user.id));
+    return NextResponse.json(
+      await closeZReport(
+        actorName(user),
+        user.id,
+        Number(new URL(req.url).searchParams.get('numero')) || undefined,
+      ),
+    );
   } catch (error) {
     return apiError(error);
   }
