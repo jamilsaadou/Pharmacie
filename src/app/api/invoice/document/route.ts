@@ -1,3 +1,4 @@
+import { receiptPayments } from '@/lib/insurance';
 import { buildCertifiedInvoiceHtml } from '@/utils/printCertifiedInvoice';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
@@ -9,7 +10,7 @@ export async function GET(request: NextRequest) {
     await requireUser(); const venteId=request.nextUrl.searchParams.get('venteId'); const id=request.nextUrl.searchParams.get('factureId');
     const uid=request.nextUrl.searchParams.get('demandeUid');
     if(!venteId&&!id&&!uid) throw new Error('Identifiant de facture requis.');
-    let facture:any=uid?null:await prisma.factureESECeF.findFirst({where:id?{id}:{venteId:venteId!},include:{vente:{include:{client:true,prise:{select:{mode:true}}}},configuration:true}});
+    let facture:any=uid?null:await prisma.factureESECeF.findFirst({where:id?{id}:{venteId:venteId!},include:{vente:{include:{client:true,prise:{select:{mode:true,part:true}}}},configuration:true}});
     if(uid){const demand=await prisma.demandeCertification.findUnique({where:{uid}});if(demand?.statut==='certifiee'){const req=demand.requete as any;facture={statut:'certifiee',numeroFacture:req.rn||uid,requestData:JSON.stringify({...req,_totals:demand.totaux,_security:demand.securite}),configuration:await prisma.configurationESECeF.findUniqueOrThrow({where:{id:demand.configurationId}}),vente:{methodePaiement:'especes'}};}}
     if(!facture||facture.statut!=='certifiee') throw new Error('Cette facture n’est pas certifiée.');
     const record=JSON.parse(facture.requestData); const config=facture.configuration;
@@ -40,7 +41,7 @@ export async function GET(request: NextRequest) {
       operateur:record.operator.name,client:record.client?{nom:record.client.name,nif:record.client.nif,adresse:record.client.address,contact:record.client.contact}:undefined,
       dateEtablissement:security.dateTime,
       items:record.items.map((item:any)=>{const rate=groups[item.taxGroup].tauxTVA;const price=item.price;return {nom:item.name,code:item.code,quantite:item.quantity,prixUnitaire:price,montant:Math.round(price*item.quantity+(Number(item.taxSpecificAmount)||0)*(record.mode.toLowerCase()==='ht'?1:1+rate/100)),groupeTaxation:item.taxGroup,taxeSpecifique:item.taxSpecificAmount,taxeSpecifiqueDesc:item.taxSpecificValue,prixOriginal:item.originalPrice,descriptionModification:item.priceModification};}),
-      totauxParGroupe:groups,totalTVA:totals.vtotal,totalTTC:totals.total,isbTotal:totals.isb,isbTaux:record.isb,isbPourcentage:record.isb ? issuer.taxRates?.[`isb${record.isb}`] : undefined,taxeSpecifiqueTotal:totals.ts,paiements:record.payment?.length?record.payment.map((p:any)=>facture.vente?.prise?.mode==='tiers'&&p.name==='CREDIT'?{...p,type:'CREDIT (ASSURANCE)'}:p):[{type:facture.vente.methodePaiement,montant:totals.total}],
+      totauxParGroupe:groups,totalTVA:totals.vtotal,totalTTC:totals.total,isbTotal:totals.isb,isbTaux:record.isb,isbPourcentage:record.isb ? issuer.taxRates?.[`isb${record.isb}`] : undefined,taxeSpecifiqueTotal:totals.ts,paiements:record.payment?.length?receiptPayments(record.payment,facture.vente?.prise):[{type:facture.vente.methodePaiement,montant:totals.total}],
       montantEnLettres:invoiceAmountInWords(totals.total,record.type),
       securityElements:{codeSECeFDGI:security.codeSECeFDGI,nim:security.nim,compteurs:security.counters,dateHeure:security.dateTime,qrCodeData:security.qrCode}
     };

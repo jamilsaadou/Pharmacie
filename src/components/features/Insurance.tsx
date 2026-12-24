@@ -422,7 +422,7 @@ export function Conventions({ companyId }: { companyId?: string }) {
                 [
                   [
                     'tiersPayant',
-                    'Activer le tiers payant avec règlement différé CREDIT',
+                    'Activer le tiers payant avec règlement différé par l’assurance',
                   ],
                   ['bonObligatoire', 'Référence du bon obligatoire'],
                   [

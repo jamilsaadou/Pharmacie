@@ -6,6 +6,7 @@ import type {
   CouvertureVente,
 } from '@prisma/client';
 import { mobileShares, prorateAmount, splitDiscountedLine } from './discount';
+import type { PaymentDto } from '../types/esecef';
 type DB = Prisma.TransactionClient;
 type Contract = Assure & { assurance: Assurance };
 type Line = {
@@ -103,8 +104,52 @@ export function estimate(
   });
   return { taux, part: covered, base, ttc, details };
 }
-export function creditAllowed(f: Fiscal) {
-  return f.paymentTypes?.some((p) => p.type === 'CREDIT') === true;
+// SFE v2 §2.18 et API e-SECeF §2.4. Le choix parmi les modes
+// génériques est une convention PharmaCare, sans affectation DGI à l'assurance.
+const settlementCodes = ['CREDIT', 'AUTRE1', 'AUTRE2', 'AUTRE'] as const;
+export function insurancePayment(catalogue: unknown, original?: string) {
+  const types = (catalogue as Fiscal | null)?.paymentTypes;
+  if (!Array.isArray(types)) return undefined;
+  return settlementCodes.find(
+    (code) =>
+      (original === undefined || original === code) &&
+      types.some((p) => p?.type === code),
+  );
+}
+export function splitPayment(
+  patient: PaymentDto,
+  part: number,
+  catalogue: unknown,
+  original?: string,
+): PaymentDto[] {
+  if (!Number.isSafeInteger(part) || part < 0 || part > patient.amount)
+    throw Error('Part assurance invalide.');
+  if (!part) return [patient];
+  const name = insurancePayment(catalogue, original);
+  if (!name)
+    throw Error(
+      'Mode de règlement assurance indisponible sur ce compteur. Vérifiez les moyens de paiement synchronisés.',
+    );
+  const rest = patient.amount - part;
+  return [
+    ...(rest ? [{ ...patient, amount: rest }] : []),
+    { name, amount: part },
+  ];
+}
+
+export function receiptPayments(
+  payments: PaymentDto[],
+  coverage?: { mode: string; part: number } | null,
+) {
+  return payments.map((p, i) =>
+    coverage?.mode === 'tiers' &&
+    coverage.part > 0 &&
+    i === payments.length - 1 &&
+    p.amount === coverage.part &&
+    settlementCodes.some((code) => p.name === code)
+      ? { ...p, type: p.name + ' (ASSURANCE)' }
+      : p,
+  );
 }
 export async function quotes(db: DB, b: any, mobile: boolean) {
   if (
@@ -119,6 +164,7 @@ export async function quotes(db: DB, b: any, mobile: boolean) {
     where: { actif: true },
   });
   const fiscal = config.catalogueFiscal as unknown as Fiscal;
+  const paymentCode = insurancePayment(fiscal);
   const products = await db.medicament.findMany({
     where: {
       id: { in: b.items.map((i: any) => i.medicamentId.split('::')[0]) },
@@ -171,13 +217,14 @@ export async function quotes(db: DB, b: any, mobile: boolean) {
           taux,
           part,
           base,
-          tiers: a.tiersPayant && creditAllowed(fiscal) && part > 0,
+          tiers: a.tiersPayant && !!paymentCode && part > 0,
+          paymentCode: a.tiersPayant && part > 0 ? paymentCode : undefined,
           motif: !a.tiersPayant
             ? 'Tiers payant désactivé pour cette compagnie. Vérifiez sa convention dans Assurances.'
             : !part
               ? 'Aucune prise en charge sur ce panier. Vérifiez le taux et les exclusions.'
-              : !creditAllowed(fiscal)
-                ? 'Paiement CREDIT absent du catalogue fiscal. Faites vérifier la synchronisation du compteur.'
+              : !paymentCode
+                ? 'Aucun mode de règlement assurance disponible. Vérifiez les moyens de paiement du compteur.'
                 : null,
           bon: a.bonObligatoire,
           ordonnance: a.ordonnanceObligatoire,
@@ -216,7 +263,8 @@ export async function reserveCoverage(
     f = config.catalogueFiscal as Fiscal,
     tiers = input.mode === 'tiers';
   const q = estimate(c, lines, discount, config.modePrix === 'HT', f, mobile);
-  if (tiers && (!a.tiersPayant || !creditAllowed(f) || !q.part))
+  const paymentCode = tiers ? insurancePayment(f) : undefined;
+  if (tiers && (!a.tiersPayant || !paymentCode || !q.part))
     throw Error('Tiers payant indisponible pour ce contrat ou ce compteur.');
   const base = lines.reduce((s, l) => s + l.sousTotal, 0) - discount;
   const params = mobile
@@ -264,6 +312,7 @@ export async function reserveCoverage(
       bon: ref(input.bon, tiers && a.bonObligatoire),
       ordonnance: ref(input.ordonnance, tiers && a.ordonnanceObligatoire),
       details: {
+        ...(paymentCode ? { paymentCode } : {}),
         lines: q.details,
         estimation: q.part,
         convention: a.convention,

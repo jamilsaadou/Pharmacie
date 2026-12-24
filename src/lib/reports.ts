@@ -49,8 +49,8 @@ const PAYMENT_LABELS: Record<string, string> = {
   CHEQUES: 'Chèques',
   CREDIT: 'Crédit',
   AUTRE: 'Autre',
-  AUTRE1: 'Autre',
-  AUTRE2: 'Autre',
+  AUTRE1: 'Autre 1',
+  AUTRE2: 'Autre 2',
 };
 const PAYMENT_FROM_VENTE: Record<string, string> = {
   especes: 'ESPECES',

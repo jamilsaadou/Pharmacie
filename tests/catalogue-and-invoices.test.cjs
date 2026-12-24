@@ -65,6 +65,7 @@ test('security time comes from the fiscal record, credit reason is escaped and p
 
 function invoiceRoute(endpoint, record, authenticate = async () => {}, settings = {}) {
   const deps = {
+    '@/lib/insurance': load('src/lib/insurance.ts', name=>name==='./discount'?load('src/lib/discount.ts'):name==='../utils/stampDuty'?load('src/utils/stampDuty.ts'):require(name)),
     '@/lib/session': { requireUser: authenticate },
     '@/lib/prisma': { prisma: { parametres: settings, factureESECeF: {
       findFirst: async ({where}) => where.id === 'f1' || where.venteId === 'v1' ? record : null,
@@ -195,4 +196,17 @@ test('RCCM on A4 and Android respects the original issuer and preserves signed r
   record._issuer.rccm = 'ORIGINAL';
   sale.requestData = JSON.stringify(record);
   assert.equal((await (await get('venteId=v1')).json()).rccm, 'ORIGINAL');
+});
+
+test('A4 et ticket mobile identifient uniquement la ligne assurance sans réécrire la facture', async () => {
+  const sale=storedSale();
+  sale.vente.prise={mode:'tiers',part:4800};
+  const payment=[{name:'ESPECES',amount:1400},{name:'AUTRE1',amount:4800}];
+  sale.requestData=JSON.stringify({...JSON.parse(sale.requestData),payment});
+  const get=invoiceRoute('document',sale);
+  const {paiements}=await (await get('venteId=v1')).json();
+  assert.deepEqual(paiements,[payment[0],{...payment[1],type:'AUTRE1 (ASSURANCE)'}]);
+  const {html}=await (await get('venteId=v1&format=preview')).json();
+  for(const text of ['AUTRE1 (ASSURANCE)','4.800','1.400','6.200']) assert.ok(html.includes(text),text);
+  assert.deepEqual(JSON.parse(sale.requestData).payment,payment);
 });

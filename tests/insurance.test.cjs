@@ -192,10 +192,25 @@ test('caisse : une seule créance, patient seul encaissé et retour après paiem
   await recordCash(db, 'direct');
   assert.deepEqual(cash, [4200, 4200, -4000, 12200]);
 });
+const catalogue = {
+  taxes: f.taxes,
+  paymentTypes: [
+    'ESPECES',
+    'MOBILEMONEY',
+    'VIREMENT',
+    'CARTEBANCAIRE',
+    'CHEQUES',
+    'AUTRE1',
+    'AUTRE2',
+  ].map((type) => ({ type })),
+};
 test('devis tiers payant sur le web et Android avec motifs d’indisponibilité', async () => {
   const db = {
     configurationESECeF: {
-      findFirstOrThrow: async () => ({ catalogueFiscal: f, modePrix: 'TTC' }),
+      findFirstOrThrow: async () => ({
+        catalogueFiscal: catalogue,
+        modePrix: 'TTC',
+      }),
     },
     medicament: {
       findMany: async () => [{ id: 'a', prix: 10000, groupeTaxation: 'A' }],
@@ -216,8 +231,87 @@ test('devis tiers payant sur le web et Android avec motifs d’indisponibilité'
       mobile,
     );
     assert.equal(contrats[0].tiers, true);
+    assert.equal(contrats[0].paymentCode, 'AUTRE1');
     assert.equal(contrats[0].part, 8000);
     assert.equal(contrats[1].tiers, false);
     assert.match(contrats[1].motif, /désactivé/);
   }
+});
+
+test('vente web et Android sans CREDIT : code conservé et ventilation de la facture', async () => {
+  for (const mobile of [false, true]) {
+    let saved;
+    const db = {
+      assure: { findFirst: async () => c },
+      parametres: {
+        findMany: async () => [
+          { cle: 'facturation.timbre.montant', valeur: '200' },
+        ],
+      },
+      couvertureVente: {
+        create: async ({ data }) => {
+          saved = data;
+        },
+      },
+    };
+    await insurance.reserveCoverage(
+      db,
+      'vente',
+      'patient',
+      {
+        mode: 'tiers',
+        assureId: c.id,
+        part: 8000,
+        total: 10200,
+        paymentCode: 'ESPECES',
+      },
+      [items[0]],
+      0,
+      { modePrix: 'TTC', catalogueFiscal: catalogue },
+      mobile,
+    );
+    assert.equal(saved.details.paymentCode, 'AUTRE1');
+    const payment = insurance.splitPayment(
+      { name: 'ESPECES', amount: 10200 },
+      saved.part,
+      catalogue,
+      saved.details.paymentCode,
+    );
+    assert.deepEqual(payment, [
+      { name: 'ESPECES', amount: 2200 },
+      { name: 'AUTRE1', amount: 8000 },
+    ]);
+    const displayed = insurance.receiptPayments(payment, saved);
+    assert.equal(displayed[1].type, 'AUTRE1 (ASSURANCE)');
+    assert.equal(payment[1].type, undefined);
+    assert.deepEqual(insurance.receiptPayments(payment, null), payment);
+  }
+});
+test('couverture totale, règlement ordinaire et avoir conservant le mode original', () => {
+  const patient = { name: 'MOBILEMONEY', amount: 5000 };
+  assert.deepEqual(insurance.splitPayment(patient, 5000, catalogue), [
+    { name: 'AUTRE1', amount: 5000 },
+  ]);
+  assert.deepEqual(insurance.splitPayment(patient, 0, null), [patient]);
+  const both = { paymentTypes: [...catalogue.paymentTypes, ...f.paymentTypes] };
+  assert.equal(insurance.insurancePayment(both), 'CREDIT');
+  assert.equal(
+    insurance.splitPayment(patient, 4000, both, 'AUTRE1')[1].name,
+    'AUTRE1',
+  );
+  assert.throws(
+    () => insurance.splitPayment(patient, 4000, f, 'AUTRE1'),
+    /indisponible/,
+  );
+  assert.throws(
+    () =>
+      insurance.splitPayment(patient, 4000, {
+        paymentTypes: [{ type: 'ESPECES' }],
+      }),
+    /indisponible/,
+  );
+  assert.throws(
+    () => insurance.splitPayment(patient, 6000, catalogue),
+    /invalide/,
+  );
 });

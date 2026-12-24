@@ -1,3 +1,4 @@
+import { splitPayment } from '@/lib/insurance';
 import { serviceUnitPrice } from '@/lib/catalogue/prestations';
 import { assertSupportedInvoice } from '@/lib/invoice-scope';
 import { stockLock,finalizeStock,releaseStock,expiryFloor } from '@/lib/stock-ledger';
@@ -350,7 +351,7 @@ export async function certifyVente(
   // Les totaux calculés par e‑MCF sont ensuite comparés au paiement attendu.
   const isbRate = isb ? taxRates[`isb${isb}`] : 0;
   if (!Number.isFinite(isbRate) || isbRate < 0) return { success: false, message: 'Taux ISB non synchronisé.' };
-  const payment: PaymentDto[] = [{
+  let payment: PaymentDto[] = [{
     name: ESECeFService.mapPaymentType(vente.methodePaiement as any),
     amount: normalizedTotal + Math.round(normalizedTotal * isbRate / 100),
   }];
@@ -366,12 +367,7 @@ export async function certifyVente(
       const actual=items.filter(i=>i.taxGroup!=='L');
       if(lines.length!==actual.length||actual.some((i,n)=>i.price!==lines[n].price||i.quantity!==lines[n].quantity||i.taxGroup!==lines[n].g))throw Error('Tarification modifiée. Revoyez la prise en charge.');
     }
-    if(p.part>0){
-      if(!(config.catalogueFiscal as any)?.paymentTypes?.some((m:any)=>m.type==='CREDIT'))throw Error('Paiement CREDIT non disponible sur le compteur.');
-      payment[0].amount-=p.part;
-      if(!payment[0].amount)payment.pop();
-      payment.push({name:'CREDIT',amount:p.part});
-    }
+    payment = splitPayment(payment[0],p.part,config.catalogueFiscal,(p.details as {paymentCode?:string}).paymentCode);
   }
   const invoiceRequest: InvoiceRequestDataDto = {
     nif: creditOrigin?.nif || config.nif,

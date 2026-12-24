@@ -197,3 +197,18 @@ test('SFE 26 — 2 products + 1 tax group L stamp, without stock movement for th
  assert.equal(duty.matchesStampTotals({hal:200,val:0},200),true);
  assert.equal(duty.matchesStampTotals({hal:0,val:0},200),false);
 });
+
+test('Android active le tiers payant pour un compteur AUTRE1 sans CREDIT',async()=>{
+  const insurance=load('src/lib/insurance.ts',name=>name==='./discount'?load('src/lib/discount.ts'):name==='../utils/stampDuty'?load('src/utils/stampDuty.ts'):require(name));
+  const db={
+    configurationESECeF:{findFirstOrThrow:async()=>({modePrix:'TTC',catalogueFiscal:{paymentTypes:[{type:'ESPECES'},{type:'AUTRE1'},{type:'AUTRE2'}]}})},
+    medicament:{findMany:async()=>[{id:'med-1',prix:5000,groupeTaxation:'A'}]},
+    assure:{findMany:async()=>[{id:'contrat',numeroPolice:'1234',actif:true,dateDebut:new Date('2020-01-01'),assurance:{tiersPayant:true,tauxCouverture:80,exclusions:[]}}]}
+  };
+  const response=await request(router(db,{'@/lib/insurance':insurance}),'assurance','POST',{clientId:'patient',items:fixture.items});
+  assert.equal(response.status,200);
+  const {contrats:[quote]}=await response.json();
+  assert.equal(quote.tiers,true);
+  assert.equal(quote.part,8000);
+  assert.equal(quote.paymentCode,'AUTRE1');
+});

@@ -43,9 +43,12 @@ export async function POST(request:NextRequest){
    if(p){
     if(!cash)throw Error('Ouvrez votre caisse pour le retour assuré.');
     if(credits.some((c:any)=>c.statut!=='certifiee'&&c.statut!=='annulee'&&c.vente?.statut!=='annulee'))throw Error('Terminez le précédent avoir avant de continuer.');
-    const {creditAmount}=await import('@/lib/insurance');
+    const {creditAmount,insurancePayment}=await import('@/lib/insurance');
     const part=creditAmount(p,selected,total);
-    await tx.couvertureVente.create({data:{venteId:sale.id,origine:p.venteId,assureId:p.assureId,mode:p.mode,total,part,taux:p.taux,delai:p.delai,details:{lines:selected.map((l:any)=>({index:l.index,quantity:l.quantity}))}}});
+    const paymentCode=part ? original.payment?.at(-1)?.name : undefined;
+    if(part && (!paymentCode || !insurancePayment(config.catalogueFiscal,paymentCode)))
+      throw Error('Le mode de paiement assurance de la vente est indisponible sur ce compteur.');
+    await tx.couvertureVente.create({data:{venteId:sale.id,origine:p.venteId,assureId:p.assureId,mode:p.mode,total,part,taux:p.taux,delai:p.delai,details:{...(paymentCode?{paymentCode}:{}),lines:selected.map((l:any)=>({index:l.index,quantity:l.quantity}))}}});
    }
    const origin={motif:body.motif?.trim()||undefined,requestKey:body.requestKey,originalId:invoice.id,reference,mode:original.mode,isb:original.isb||null,nif:original.nif,isf:original.isf,client:original.client||null,issuer:original._issuer,lines:selected.map((i:any)=>({index:i.index,quantity:i.quantity,item:original.items[i.index]}))};
    await tx.factureESECeF.create({data:{venteId:sale.id,numeroFacture:sale.numeroFacture,configurationId:invoice.configurationId,statut:'en_attente',requestData:JSON.stringify({_creditOrigin:origin}),tentatives:0}});
