@@ -173,7 +173,8 @@ export async function createSale(request: NextRequest, options: { expectedCashId
           remiseType: normalizedGlobalDiscount.discountType,
           remiseValeur: normalizedGlobalDiscount.discountValue,
           remiseMontant: normalizedGlobalDiscount.discountAmount,
-          total,
+          // Une confirmation différée reprend ce TTC vérifié par reserveCoverage dans la transaction.
+          total: body.assurance?.total ?? total,
           methodePaiement,
           statut: 'en_cours',
           vendeur: `${currentUser.prenom} ${currentUser.nom}`,
@@ -222,6 +223,11 @@ export async function createSale(request: NextRequest, options: { expectedCashId
         itemsCreated.push(itemVente);
       }
 
+      if(body.assurance){
+        if(isb||!cash||!key)throw Error('La vente assurée exige une caisse ouverte et une référence de demande, sans ISB.');
+        const {reserveCoverage}=await import('../insurance');
+        await reserveCoverage(tx,nouvelleVente.id,clientId,body.assurance,itemsCreated.map(i=>({...i,medicamentId:i.medicamentId||''})),normalizedGlobalDiscount.discountAmount,activeConfig,!!options.requireCash);
+      }
       await tx.auditLog.create({data:{
         module:'ventes', action:'create', userId:currentUser.id,
         userName:currentUser.prenom+' '+currentUser.nom, targetId:nouvelleVente.id,

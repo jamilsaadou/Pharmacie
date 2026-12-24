@@ -6,7 +6,7 @@ import { apiError } from '@/lib/api-error';
 import { randomUUID } from 'node:crypto';
 const definitions = {
   assurances: { model: 'assurance', fields: ['nom','code','tauxCouverture','telephone','email','adresse'], dates: [] },
-  assures: { model: 'assure', fields: ['clientId','assuranceId','numeroPolice','tauxCouverture','dateDebut','dateFin','actif'], dates: ['dateDebut','dateFin'] },
+  assures: { model: 'assure', fields: ['clientId','assuranceId','numeroPolice','titulaire','matricule','tauxCouverture','dateDebut','dateFin','actif'], dates: ['dateDebut','dateFin'] },
   dossiers: { model: 'dossierRemboursement', fields: ['assuranceId','assureId','venteId','dateSoumission','periodeDebut','periodeFin','montantTotal','montantCouvert','montantPayeClient','montantRembourse','statut','commentaire'], dates: ['dateSoumission','periodeDebut','periodeFin'] },
   rayons: { model: 'rayon', fields: ['nom','description','emplacement','capaciteMax'], dates: [] },
 } as const;
@@ -25,7 +25,7 @@ function validate(collection: string, data: any, creating: boolean) {
     if (data.statut === 'rembourse' && data.montantRembourse !== data.montantCouvert) throw new Error('Un dossier remboursé doit être soldé.');
   }
 }
-export async function GET(request: NextRequest, context: Context) { try { await requireUser(); const { def } = await definition(context); return NextResponse.json(await (prisma[def.model] as any).findMany({where:operational})); } catch (error) { return apiError(error); } }
+export async function GET(request: NextRequest, context: Context) { try { const { def,collection } = await definition(context); await requireUser(false,collection==='rayons'?undefined:collection==='dossiers'?'remboursements':'assurances'); return NextResponse.json(await (prisma[def.model] as any).findMany({where:operational})); } catch (error) { return apiError(error); } }
 async function mutate(request: NextRequest, context: Context, creating: boolean) {
   try {
     const user = await requireUser(); if (!['admin','pharmacien'].includes(user.role)) throw new Error('ADMIN_REQUIRED');
@@ -36,6 +36,8 @@ async function mutate(request: NextRequest, context: Context, creating: boolean)
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(742021)`;
       const model = tx[def.model] as any;
       const existing = creating ? null : await model.findUnique({ where: { id: body.id } }); if (!creating && !existing) throw new Error('Enregistrement introuvable.');
+      if(collection==='dossiers'&&(!creating||data.venteId||data.assureId||data.montantRembourse||data.statut||!Number.isSafeInteger(data.montantTotal)||!Number.isSafeInteger(data.montantCouvert)||data.montantPayeClient!==data.montantTotal-data.montantCouvert))throw Error('Utilisez le journal des remboursements.');
+      if(collection==='assures'&&existing&&Object.keys(data).some(k=>!['actif','dateFin'].includes(k))&&await tx.couvertureVente.count({where:{assureId:existing.id}}))throw Error('Contrat déjà utilisé. Conservez son historique.');
       validate(collection, { ...existing, ...data }, creating);
       if (creating && collection === 'dossiers') { data.reference = `REMB-${new Date().getFullYear()}-${randomUUID().slice(0,8).toUpperCase()}`; data.montantRembourse ??= 0; data.statut ??= 'en_attente'; }
       if (creating && collection === 'rayons') data.description ??= '';
@@ -53,9 +55,10 @@ export async function DELETE(request: NextRequest, context: Context) {
     const user = await requireUser(true); const { def, collection } = await definition(context); const id = request.nextUrl.searchParams.get('id'); if (!id) throw new Error('Identifiant requis.');
     await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(742021)`;
+      if(collection==='dossiers')throw Error('Conservez le dossier et son historique.');
       if (collection === 'rayons' && (await tx.medicamentRayon.count({ where: { rayonId: id, quantiteEnRayon: { gt: 0 } } }) || await tx.transfertRayon.count({ where: { OR: [{ rayonId: id },{ rayonDestinationId: id }] } }))) throw new Error('Un rayon avec du stock ou un historique ne peut pas être supprimé.');
       if (collection === 'assurances' && (await tx.assure.count({ where: { assuranceId: id } }) || await tx.dossierRemboursement.count({ where: { assuranceId: id } }))) throw new Error('Cette assurance possède des contrats ou dossiers. Conservez son historique.');
-      if (collection === 'assures' && await tx.dossierRemboursement.count({ where: { assureId: id } })) throw new Error('Cet assuré possède un historique de remboursement. Désactivez le contrat.');
+      if (collection === 'assures' && (await tx.dossierRemboursement.count({ where: { assureId: id } })||await tx.couvertureVente.count({where:{assureId:id}}))) throw new Error('Cet assuré possède un historique de remboursement. Désactivez le contrat.');
       await (tx[def.model] as any).delete({ where: { id } });
       await tx.auditLog.create({ data: { module: collection === 'rayons' ? 'rayons' : 'assurances', action: 'delete', userId: user.id, targetId: id, message: `Suppression ${collection}` } });
     }); return NextResponse.json({ success: true });

@@ -66,6 +66,16 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
     }
     const session = await authenticateMobile(request.headers), user = session.utilisateur;
     return await mobileContext.run(user, async () => {
+      if(!manager&&route==='assurance'&&method==='POST'){
+        await requireUser(false,'ventes');assertInvoiceAccess(user,'FV');
+        const {quotes}=await import('@/lib/insurance');
+        return json(await quotes(prisma,await bodyOf(request),true));
+      }
+      if(manager&&route==='assurances'&&method==='GET'){
+        await requireUser(false,'remboursements');
+        const {balances}=await import('@/lib/claims');
+        return json(await balances(prisma));
+      }
       if (manager) {
         if (method==='GET' && route==='situation') {
           await requireUser(false,'supervision-mobile');

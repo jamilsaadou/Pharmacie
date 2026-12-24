@@ -50,7 +50,7 @@ export async function certifyVente(
   const vente = await prisma.vente.findUnique({
     where: { id: venteId },
     include: {
-      client: true,
+      client: true, prise:true,
       items: {
         include: {
           medicament: true,
@@ -176,6 +176,10 @@ export async function certifyVente(
   const formatPercent = (value: number): string =>
     value.toFixed(2).replace(/\.?0+$/, '');
 
+  if(vente.prise&&!isFactureAvoir){
+    const order=(vente.prise.details as any).lines.map((i:any)=>i.id);
+    vente.items.sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
+  }
   const itemDetails = vente.items.map((item) => {
     const code = (item as any).code || item.medicament?.codeBarres || undefined;
     const name = (item as any).libelle || item.medicament?.nom || 'Prestation';
@@ -353,6 +357,22 @@ export async function certifyVente(
   if (isb === 'A' && !clientDto?.nif) return { success: false, message: 'Le NIF du client est requis pour le précompte ISB.' };
 
   // Construire la requête pour l'API e-SECeF
+  const expectedTotal=payment[0].amount;
+  if(vente.prise){
+    const p=vente.prise;
+    if(p.total!==expectedTotal||p.part>expectedTotal)throw Error('Le total diffère de la prise en charge. Vérifiez la vente.');
+    if(!isFactureAvoir){
+      const lines=(p.details as any).lines;
+      const actual=items.filter(i=>i.taxGroup!=='L');
+      if(lines.length!==actual.length||actual.some((i,n)=>i.price!==lines[n].price||i.quantity!==lines[n].quantity||i.taxGroup!==lines[n].g))throw Error('Tarification modifiée. Revoyez la prise en charge.');
+    }
+    if(p.part>0){
+      if(!(config.catalogueFiscal as any)?.paymentTypes?.some((m:any)=>m.type==='CREDIT'))throw Error('Paiement CREDIT non disponible sur le compteur.');
+      payment[0].amount-=p.part;
+      if(!payment[0].amount)payment.pop();
+      payment.push({name:'CREDIT',amount:p.part});
+    }
+  }
   const invoiceRequest: InvoiceRequestDataDto = {
     nif: creditOrigin?.nif || config.nif,
     rn: vente.numeroFacture,
@@ -425,7 +445,7 @@ export async function certifyVente(
     await prisma.factureESECeF.update({ where: { id: factureRecord.id }, data: { statut: 'erreur', errorDescription: 'Connexion ou identité du compteur non vérifiée' } });
     return { success: false, message: 'Vérifiez la connexion et l’identité du compteur dans les paramètres.' };
   }
-  const result = await esecefService.certifyInvoice(invoiceRequest, response => Number.isSafeInteger(response.total) && response.total === payment[0].amount
+  const result = await esecefService.certifyInvoice(invoiceRequest, response => Number.isSafeInteger(response.total) && response.total === expectedTotal
     && (!mobileLine || matchesStampTotals(response,mobileLine.price)), async response => {
     officialTotals = response;
     await prisma.factureESECeF.update({ where: { id: factureRecord!.id }, data: { uid: response.uid, statut: 'confirmation_en_cours', requestData: JSON.stringify({ ...invoiceRequest, _creditOrigin: creditOrigin, _issuer: issuer, _totals: response }) } });

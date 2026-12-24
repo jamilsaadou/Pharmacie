@@ -21,7 +21,7 @@ export function AddAssureModal({ isOpen, onClose }: AddAssureModalProps) {
   const [form, setForm] = useState({
     clientId: '',
     assuranceId: '',
-    numeroPolice: '',
+    numeroPolice: '', titulaire:'',matricule:'',
     tauxCouverture: '',
     dateDebut: dateToInputValue(new Date()),
     dateFin: '',
@@ -56,13 +56,13 @@ export function AddAssureModal({ isOpen, onClose }: AddAssureModalProps) {
       await ajouterAssure({
         clientId: form.clientId,
         assuranceId: form.assuranceId,
-        numeroPolice: form.numeroPolice.trim(),
+        numeroPolice: form.numeroPolice.trim(),matricule:form.matricule.trim(),titulaire:form.titulaire.trim(),
         tauxCouverture: form.tauxCouverture ? Number(form.tauxCouverture) : undefined,
         dateDebut: inputValueToDate(form.dateDebut),
         dateFin: form.dateFin ? inputValueToDate(form.dateFin) : undefined,
         actif: !!form.actif,
       });
-      setForm({ clientId: '', assuranceId: '', numeroPolice: '', tauxCouverture: '', dateDebut: dateToInputValue(new Date()), dateFin: '', actif: true });
+      setForm({ clientId: '', assuranceId: '', numeroPolice: '', titulaire:'',matricule:'', tauxCouverture: '', dateDebut: dateToInputValue(new Date()), dateFin: '', actif: true });
       onClose();
     } catch {
       setErrors(["Une erreur est survenue lors de l'enregistrement de l'assuré"]);
@@ -74,7 +74,7 @@ export function AddAssureModal({ isOpen, onClose }: AddAssureModalProps) {
   const handleClose = () => {
     if (!isSubmitting) {
       setErrors([]);
-      setForm({ clientId: '', assuranceId: '', numeroPolice: '', tauxCouverture: '', dateDebut: dateToInputValue(new Date()), dateFin: '', actif: true });
+      setForm({ clientId: '', assuranceId: '', numeroPolice: '', titulaire:'',matricule:'', tauxCouverture: '', dateDebut: dateToInputValue(new Date()), dateFin: '', actif: true });
       onClose();
     }
   };
@@ -107,7 +107,9 @@ export function AddAssureModal({ isOpen, onClose }: AddAssureModalProps) {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Input label="Numéro de police *" value={form.numeroPolice} onChange={onChange('numeroPolice')} required />
-          <Input label="Taux (optionnel, %)" type="number" min="0" max="100" value={form.tauxCouverture} onChange={onChange('tauxCouverture')} />
+          <Input label="Matricule du bénéficiaire" value={form.matricule} onChange={onChange('matricule')}/>
+          <Input label="Titulaire si ayant droit" value={form.titulaire} onChange={onChange('titulaire')}/>
+          <Input label="Taux (optionnel, %)"  type="number" min="0" max="100" value={form.tauxCouverture} onChange={onChange('tauxCouverture')} />
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

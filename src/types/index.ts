@@ -358,6 +358,7 @@ export interface Assurance {
 }
 
 export interface Assure {
+  titulaire?:string;matricule?:string;
   id: string;
   clientId: string; // Référence au Client existant
   assuranceId: string;

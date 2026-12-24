@@ -64,6 +64,7 @@ model Client {
 }
 
 model Vente {
+  prise CouvertureVente?
   cle String? @unique
   empreinte String?
   id                String    @id @default(uuid())
@@ -289,6 +290,13 @@ model TransfertRayon {
 }
 
 model Assurance {
+  convention String?
+  tiersPayant Boolean @default(false)
+  plafond Int?
+  delai Int @default(30)
+  exclusions String[] @default([])
+  bonObligatoire Boolean @default(false)
+  ordonnanceObligatoire Boolean @default(false)
   id             String              @id @default(uuid())
   nom            String              @unique
   code           String?
@@ -306,10 +314,13 @@ model Assurance {
 }
 
 model Assure {
+  titulaire String?
+  matricule String?
+  prises CouvertureVente[]
   id             String              @id @default(uuid())
   clientId       String
   assuranceId    String
-  numeroPolice   String              @unique
+  numeroPolice   String
   tauxCouverture Float?              // Surclassement spécifique si différent de l'assurance
   dateDebut      DateTime
   dateFin        DateTime?
@@ -323,9 +334,14 @@ model Assure {
   @@index([clientId])
   @@index([assuranceId])
   @@index([numeroPolice])
+  @@unique([assuranceId,numeroPolice,clientId])
 }
 
 model DossierRemboursement {
+  echeance DateTime?
+  transmisLe DateTime?
+  mouvements MouvementAssurance[]
+  pieces PieceAssurance[]
   id                String    @id @default(uuid())
   reference         String    @unique
   assuranceId       String
@@ -624,4 +640,43 @@ model RapportLecture {
   dateCreation DateTime @default(now())
 
   @@index([configurationId, type, fin])
+}
+
+model CouvertureVente {
+  venteId String @id
+  vente Vente @relation(fields:[venteId],references:[id])
+  assureId String
+  assure Assure @relation(fields:[assureId],references:[id])
+  mode String
+  total Int
+  part Int
+  taux Float
+  delai Int
+  bon String?
+  ordonnance String?
+  origine String?
+  details Json
+  finalisee Boolean @default(false)
+  @@index([origine])
+}
+model MouvementAssurance {
+ id String @id @default(uuid())
+ dossierId String
+ dossier DossierRemboursement @relation(fields:[dossierId],references:[id])
+ date DateTime @default(now())
+ auteur String
+ nature String
+ montant Int
+ reference String
+ @@unique([dossierId,reference])
+}
+model PieceAssurance {
+ id String @id @default(uuid())
+ dossierId String
+ dossier DossierRemboursement @relation(fields:[dossierId],references:[id])
+ nature String
+ date DateTime @default(now())
+ mime String
+ contenu Bytes
+ @@index([dossierId])
 }

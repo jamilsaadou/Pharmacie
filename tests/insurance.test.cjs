@@ -1,0 +1,175 @@
+const { test } = require('node:test'),
+  assert = require('node:assert/strict'),
+  ts = require('typescript'),
+  fs = require('fs');
+function load(file, deps = {}) {
+  const out = {};
+  new Function(
+    'exports',
+    'require',
+    ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+      },
+    }).outputText,
+  )(out, (n) => deps[n] || require(n));
+  return out;
+}
+const insurance = load('src/lib/insurance.ts', {
+  './discount': load('src/lib/discount.ts'),
+  '../utils/stampDuty': load('src/utils/stampDuty.ts'),
+});
+const claims = load('src/lib/claims.ts');
+const c = {
+  id: 'contract',
+  assuranceId: 'a',
+  actif: true,
+  dateDebut: new Date('2020-01-01'),
+  assurance: {
+    id: 'a',
+    tauxCouverture: 80,
+    exclusions: ['b'],
+    tiersPayant: true,
+    delai: 30,
+  },
+};
+const items = [
+  { medicamentId: 'a', groupeTaxation: 'A', quantite: 1, sousTotal: 10000 },
+  { medicamentId: 'b', groupeTaxation: 'B', quantite: 1, sousTotal: 2000 },
+];
+const f = { taxes: { a: 0, b: 19 }, paymentTypes: [{ type: 'CREDIT' }] };
+test('couverture des seules lignes éligibles, plafond et remise', () => {
+  const a = insurance.estimate(c, items, 0, false, f, true);
+  assert.equal(a.part, 8000);
+  assert.equal(a.ttc + 200 - a.part, 4200);
+  assert.equal(
+    insurance.estimate(
+      { ...c, assurance: { ...c.assurance, plafond: 7000 } },
+      items,
+      0,
+      false,
+      f,
+      false,
+    ).part,
+    7000,
+  );
+  assert.equal(insurance.estimate(c, items, 1200, false, f, true).part, 7200);
+  assert.equal(insurance.estimate(c, items, 0, true, f, false).ttc, 12380);
+  assert.equal(
+    insurance.estimate({ ...c, tauxCouverture: 100 }, items, 0, false, f, false)
+      .part,
+    10000,
+  );
+});
+test('contrat expiré, désactivé ou montants falsifiés', async () => {
+  assert.equal(
+    insurance.validContract({ ...c, dateFin: new Date('2022-12-01') }),
+    false,
+  );
+  assert.equal(insurance.validContract({ ...c, actif: false }), false);
+  const db = {
+    assure: { findFirst: async () => c },
+    couvertureVente: { create: async () => {} },
+  };
+  const create = (mode, part, total) =>
+    insurance.reserveCoverage(
+      db,
+      'v',
+      'c',
+      { mode, assureId: 'contract', part, total },
+      items,
+      0,
+      { modePrix: 'TTC', catalogueFiscal: f },
+      true,
+    );
+  await assert.rejects(create('tiers', 9000, 12200), /actualisés/);
+  await assert.rejects(create('tiers', 8000, 12000), /actualisés/);
+  await create('tiers', 8000, 12200);
+  await create('direct', 0, 12200);
+});
+test('trois retours partiels restituent exactement la part initiale', () => {
+  const p = { mode: 'tiers', details: { lines: [{ quantity: 3, part: 100 }] } };
+  assert.equal(
+    [3, 2, 1].reduce(
+      (n, remaining) =>
+        n +
+        insurance.creditAmount(p, [{ index: 0, quantity: 1, remaining }], 50),
+      0,
+    ),
+    100,
+  );
+});
+test('paiements partiels, soldes et trop-perçus', () => {
+  const d = { statut: 'transmis', montantCouvert: 8000, montantRembourse: 0 };
+  const p = claims.settlement(d, 'paiement', 3000);
+  assert.equal(p.statut, 'partiel');
+  assert.throws(() => claims.settlement({ ...d, ...p }, 'paiement', 5001));
+  assert.equal(
+    claims.settlement({ ...d, ...p }, 'paiement', 5000).statut,
+    'rembourse',
+  );
+  assert.equal(
+    claims.settlement(
+      { ...d, statut: 'trop_percu', montantRembourse: 9000 },
+      'restitution',
+      1000,
+    ).statut,
+    'rembourse',
+  );
+  assert.throws(() =>
+    claims.settlement({ ...d, statut: 'rejete' }, 'paiement', 1000),
+  );
+});
+test('caisse : une seule créance, patient seul encaissé et retour après paiement', async () => {
+  const { recordCash } = load('src/lib/cash-ledger.ts', {
+    './insurance': insurance,
+  });
+  let v, d;
+  const cash = [],
+    created = new Set();
+  const db = {
+    vente: { findUniqueOrThrow: async () => v },
+    encaissement: { upsert: async (q) => cash.push(q.create.montant) },
+    couvertureVente: {
+      updateMany: async () => {
+        if (created.has(v.id)) return { count: 0 };
+        created.add(v.id);
+        return { count: 1 };
+      },
+    },
+    dossierRemboursement: {
+      create: async ({ data }) => {
+        assert.ok(!d);
+        d = data;
+      },
+      findFirstOrThrow: async () => d,
+      update: async ({ data }) => Object.assign(d, data),
+    },
+  };
+  const sale = (id, total, part, mode, origine) => ({
+    id,
+    statut: 'terminee',
+    typeFacture: origine ? 'FA' : 'FV',
+    total,
+    prise: {
+      mode,
+      total,
+      part,
+      origine,
+      venteId: id,
+      details: { assuranceId: 'a' },
+    },
+  });
+  v = sale('v', 12200, 8000, 'tiers');
+  await recordCash(db, 'v');
+  await recordCash(db, 'v');
+  assert.equal(d.montantPayeClient, 4200);
+  d.montantRembourse = 8000;
+  v = sale('fa', 12000, 8000, 'tiers', 'v');
+  await recordCash(db, 'fa');
+  assert.equal(d.statut, 'trop_percu');
+  v = sale('direct', 12200, 0, 'direct');
+  await recordCash(db, 'direct');
+  assert.deepEqual(cash, [4200, 4200, -4000, 12200]);
+});

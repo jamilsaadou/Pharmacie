@@ -1,5 +1,6 @@
 'use client';
 
+import { Conventions } from './Insurance';
 import React, { useMemo, useState } from 'react';
 import { Assurance, Assure } from '@/types';
 import { Card } from '@/components/ui/Card';
@@ -109,7 +110,7 @@ export default function AssuranceManagement() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setShowAddAssurance(true)} variant="secondary" className="gap-2">
+            <Conventions/><Button onClick={() => setShowAddAssurance(true)} variant="secondary" className="gap-2">
               <Plus size={16} />
               Nouvelle assurance
             </Button>
@@ -179,7 +180,7 @@ export default function AssuranceManagement() {
                   <p className="text-xs text-slate-500">{assurancesFiltrees.length} organismes</p>
                 </div>
               </div>
-              <Button onClick={() => setShowAddAssurance(true)} variant="secondary" size="sm" className="gap-2">
+              <Conventions/><Button onClick={() => setShowAddAssurance(true)} variant="secondary" size="sm" className="gap-2">
                 <Plus size={14} />
                 Ajouter
               </Button>

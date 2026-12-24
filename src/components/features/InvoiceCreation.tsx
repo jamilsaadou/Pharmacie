@@ -1,3 +1,4 @@
+import {CoveragePicker,type Choice} from './Insurance';
 import { useInvoicePreview } from './InvoicePreview';
 import {expandSaleUnits} from '@/lib/catalogue/units';
 
@@ -103,6 +104,9 @@ export const InvoiceCreation = ({
   // Calculate cart totals
   const cartTotals = useMemo(() => computeCartTotals(cart, globalDiscount, globalDiscountType, fiscalConfiguration?.modePrix || 'TTC', fiscalConfiguration?.catalogueFiscal?.taxes || {}, parseStampNumber(timbreSeuil, DEFAULT_STAMP_THRESHOLD), parseStampNumber(timbreMontant, DEFAULT_STAMP_AMOUNT)), [cart, globalDiscount, globalDiscountType, fiscalConfiguration, timbreSeuil, timbreMontant]);
 
+  const [coverage,chooseCoverage]=useState<Choice|null>(null);
+  const signature=JSON.stringify({clientId:selectedClient?.id,discount:cartTotals.globalDiscountAmount,items:cart.map(i=>({medicamentId:i.medicament.id,quantite:i.quantite,sousTotal:getCartItemDiscount(i).netAmount}))});
+  const blocked=!!coverage&&(!coverage.ready||coverage.signature!==signature||coverage.total!==cartTotals.total||!selectedClient);
   const isbRate = useMemo(() => {
     if (!enableIsb || !isbEnabled) return 0;
     if (isbGroup === 'A') return 2;
@@ -198,7 +202,7 @@ export const InvoiceCreation = ({
 
   const clearCart = () => {
     setCart([]);
-    setSelectedClient(undefined);
+    setSelectedClient(undefined);chooseCoverage(null);
     setGlobalDiscount(0);
     setGlobalDiscountType('PERCENT');
     setReferenceFacture('');
@@ -212,7 +216,7 @@ export const InvoiceCreation = ({
 
   const { showInvoice, preview } = useInvoicePreview();
   const handleCheckout = async () => {
-    if (cart.length === 0 || certificationStatus === 'processing' || preview) return;
+    if (blocked||cart.length === 0 || certificationStatus === 'processing' || preview) return;
 
     // Validation pour les factures d'avoir
     const normalizedReference = normalizeInvoiceReference(referenceFacture);
@@ -251,7 +255,7 @@ export const InvoiceCreation = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          clientId: selectedClient?.id,
+          clientId: selectedClient?.id,assurance:coverage?{...coverage,signature:undefined,ready:undefined}:undefined,
           items: saleItems,
           sousTotal: cartTotals.sousTotal,
           tva: cartTotals.tva,
@@ -271,7 +275,7 @@ export const InvoiceCreation = ({
       });
 
       if (!venteResponse.ok) {
-        throw new Error('Erreur lors de la création de la vente');
+        throw new Error((await venteResponse.json()).error||'Erreur lors de la création de la vente');
       }
 
       const vente = await venteResponse.json();
@@ -404,7 +408,7 @@ export const InvoiceCreation = ({
             value={selectedClient?.id || ''}
             onChange={(e) => {
               const client = clients.find(c => c.id === e.target.value);
-              setSelectedClient(client);
+              setSelectedClient(client);chooseCoverage(null);
             }}
           >
             <option value="">Client anonyme</option>
@@ -627,7 +631,7 @@ export const InvoiceCreation = ({
             </div>
             {cartTotals.stampAmount > 0 && (
               <div className="flex justify-between text-slate-600">
-                <span>Frais de timbre:</span>
+                <span>Droit de timbre fiscal (L)</span>
                 <span>{cartTotals.stampAmount.toFixed(0)} FCFA</span>
               </div>
             )}
@@ -645,6 +649,7 @@ export const InvoiceCreation = ({
             </div>
           </div>
 
+          {selectedClient&&invoiceType==='FV'&&<CoveragePicker signature={signature} value={coverage} choose={chooseCoverage} total={cartTotals.total}/>}
           {/* Actions */}
           <div className="flex space-x-4">
             <Button 
@@ -658,7 +663,7 @@ export const InvoiceCreation = ({
             <Button 
               onClick={handleCheckout} 
               className="flex-1"
-              disabled={certificationStatus === 'processing' || (needsReference && !referenceFacture)}
+              disabled={blocked||certificationStatus === 'processing' || (needsReference && !referenceFacture)}
             >
               <FileText size={18} className="mr-2" />
               Certifier & Imprimer

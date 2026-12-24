@@ -22,7 +22,9 @@ export function creditSource(facture: any, credits: any[]) {
     hasStamp:refundable.length !== record.items.length,
     items:refundable.map((item:any)=>{
       const index=item.index;
-      return {...item,remaining:Math.max(0,item.quantity-(used[index]||0)),medicamentId:facture.vente.items[index]?.medicamentId||null,originalItemId:facture.vente.items[index]?.id||null,facteurStock:facture.vente.items[index]?.facteurStock||1};
+      const covered=facture.vente.prise?.details?.lines?.[index];
+      const sold=covered?facture.vente.items.find((v:any)=>v.id===covered.id):facture.vente.items[index];
+      return {...item,partAssurance:facture.vente.prise?.mode==="tiers"?covered?.part:undefined,remaining:Math.max(0,item.quantity-(used[index]||0)),medicamentId:sold?.medicamentId||null,originalItemId:sold?.id||null,facteurStock:sold?.facteurStock||1};
     })};
 }
 

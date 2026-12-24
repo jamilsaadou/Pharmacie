@@ -1,6 +1,6 @@
 import{NextRequest,NextResponse}from'next/server';import{prisma}from'@/lib/prisma';import{requireUser}from'@/lib/session';import{apiError}from'@/lib/api-error';import{clientHistoryRow,dayBoundary,summarizeClientGroups}from'@/lib/client-history';
 export async function GET(request:NextRequest,{params}:{params:Promise<{id:string}>}){try{
- await requireUser(false,'clients');const{id}=await params;const p=request.nextUrl.searchParams;const client=await prisma.client.findUnique({where:{id},include:{assures:{include:{assurance:true}}}});if(!client)return NextResponse.json({error:'Client introuvable.'},{status:404});
+ const actor=await requireUser(false,'clients');const{id}=await params;const p=request.nextUrl.searchParams;const client=await prisma.client.findUnique({where:{id},include:{assures:['admin','pharmacien'].includes(actor.role)?{include:{assurance:true}}:false}});if(!client)return NextResponse.json({error:'Client introuvable.'},{status:404});
  const page=Math.max(1,Number(p.get('page'))||1),limit=Math.max(1,Math.min(200,Number(p.get('limit'))||15));if(!Number.isInteger(page)||!Number.isInteger(limit))throw Error('Pagination invalide.');
  const where:any={clientId:id};const q=p.get('q')?.trim();if(q)where.OR=[{numeroFacture:{contains:q,mode:'insensitive'}},{items:{some:{OR:[{libelle:{contains:q,mode:'insensitive'}},{medicament:{nom:{contains:q,mode:'insensitive'}}}]}}}];
  const type=p.get('type');if(type==='ventes')where.typeFacture={in:['FV','EV']};else if(type==='avoirs')where.typeFacture={in:['FA','EA']};
