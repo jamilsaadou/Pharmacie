@@ -1,3 +1,4 @@
+import { clientSettlement, clientReceiptHtml } from '@/lib/client-receipt';
 import { receiptPayments } from '@/lib/insurance';
 import { buildCertifiedInvoiceHtml } from '@/utils/printCertifiedInvoice';
 import { NextRequest, NextResponse } from 'next/server';
@@ -45,9 +46,15 @@ export async function GET(request: NextRequest) {
       montantEnLettres:invoiceAmountInWords(totals.total,record.type),
       securityElements:{codeSECeFDGI:security.codeSECeFDGI,nim:security.nim,compteurs:security.counters,dateHeure:security.dateTime,qrCodeData:security.qrCode}
     };
+    const coverage=facture.vente?.prise;
+    const settlement=coverage?.mode==='tiers'?clientSettlement(record.payment??[],totals.total,coverage.part):null;
     const format = request.nextUrl.searchParams.get('format');
     const headers = { 'Cache-Control': 'private, no-store' };
     if (format === 'preview' || format === 'html') {
+      if(settlement && request.nextUrl.searchParams.get('client')==='1'){
+        const html=clientReceiptHtml(data,settlement);
+        return format==='preview'?NextResponse.json({html,clientReceipt:true},{headers}):new NextResponse(html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
+      }
       const paiements = data.paiements.map((p: any) => ({
         type: p.type || p.name, montant: p.montant ?? p.amount,
       }));
@@ -55,6 +62,6 @@ export async function GET(request: NextRequest) {
       if (format === 'preview') return NextResponse.json({ html }, { headers });
       return new NextResponse(html, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
     }
-    return NextResponse.json(data, { headers });
+    return NextResponse.json(settlement?{...data,clientSettlement:settlement}:data, { headers });
   } catch(error) {return apiError(error);}
 }

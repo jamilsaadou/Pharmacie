@@ -65,6 +65,7 @@ test('security time comes from the fiscal record, credit reason is escaped and p
 
 function invoiceRoute(endpoint, record, authenticate = async () => {}, settings = {}) {
   const deps = {
+    '@/lib/client-receipt':load('src/lib/client-receipt.ts'),
     '@/lib/insurance': load('src/lib/insurance.ts', name=>name==='./discount'?load('src/lib/discount.ts'):name==='../utils/stampDuty'?load('src/utils/stampDuty.ts'):require(name)),
     '@/lib/session': { requireUser: authenticate },
     '@/lib/prisma': { prisma: { parametres: settings, factureESECeF: {
@@ -208,5 +209,9 @@ test('A4 et ticket mobile identifient uniquement la ligne assurance sans réécr
   assert.deepEqual(paiements,[payment[0],{...payment[1],type:'AUTRE1 (ASSURANCE)'}]);
   const {html}=await (await get('venteId=v1&format=preview')).json();
   for(const text of ['AUTRE1 (ASSURANCE)','4.800','1.400','6.200']) assert.ok(html.includes(text),text);
+  const client=await (await get('venteId=v1&format=preview&client=1')).json();
+  assert.equal(client.clientReceipt,true);
+  assert.match(client.html,/1.400 FCFA/);
+  assert.doesNotMatch(client.html,/ASSURANCE|AUTRE1|4.800|6.200|DEMO-QR/i);
   assert.deepEqual(JSON.parse(sale.requestData).payment,payment);
 });

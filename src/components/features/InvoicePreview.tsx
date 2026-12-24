@@ -16,12 +16,15 @@ export function useInvoicePreview() {
 
 function InvoicePreview({ target, onClose }: { target: Target; onClose: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const [hasReceipt, setHasReceipt] = useState(false);
+  const [full, setFull] = useState(false);
   const [html, setHtml] = useState('');
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
   const [attempt, retry] = useState(0);
   const params = new URLSearchParams({
     [target.byFactureId ? 'factureId' : 'venteId']: target.id,
+    client: full?'0':'1',
     copie: target.copy ? '1' : '0',
   });
   const url = '/api/invoice/document?' + params;
@@ -42,6 +45,7 @@ function InvoicePreview({ target, onClose }: { target: Target; onClose: () => vo
           setError(data?.error || 'Aperçu indisponible. Vérifiez votre connexion et votre session.');
           return;
         }
+        if(data.clientReceipt)setHasReceipt(true);
         setHtml(data.html);
       } catch {
         if (active) setError('Le serveur ne répond pas. Vérifiez votre connexion.');
@@ -64,8 +68,9 @@ function InvoicePreview({ target, onClose }: { target: Target; onClose: () => vo
   }
 
   return (
-    <Modal isOpen onClose={onClose} title={target.copy ? 'Duplicata de facture' : 'Facture certifiée'} size="xl">
+    <Modal isOpen onClose={onClose} title={hasReceipt&&!full?'Reçu client':target.copy ? 'Duplicata de facture' : 'Facture certifiée'} size="xl">
       <div className="flex flex-wrap items-center gap-3 pb-4">
+        {hasReceipt&&<Button variant="outline" disabled={!ready} onClick={()=>{setReady(false);setHtml('');setFull(!full)}}>{full?'Reçu client':'Facture certifiée complète'}</Button>}
         <Button onClick={print} disabled={!ready}>Imprimer / Enregistrer en PDF</Button>
         <a className="text-sm font-semibold text-teal-800 underline" href={url + '&format=html'} target="_blank" rel="noopener noreferrer">Ouvrir dans un onglet</a>
       </div>
