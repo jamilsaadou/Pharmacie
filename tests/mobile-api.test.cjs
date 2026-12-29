@@ -36,7 +36,7 @@ test('request contexts isolate concurrent agents and preserve module permissions
 function router(db,overrides={}) {
  const user={id:'agent-a',role:'vendeur',nom:'Agent',prenom:'A'};
  const deps={
-  '@/utils/stampDuty':load('src/utils/stampDuty.ts'),
+  '@/lib/discount':load('src/lib/discount.ts'),'@/lib/mobile/sync':{pricing:async()=>({mode:'TTC',stamp:{threshold:5001,amount:200}})},'@/utils/stampDuty':load('src/utils/stampDuty.ts'),
   '@/lib/prisma':{prisma:db},'@/lib/mobile/context':context,
   '@/lib/mobile/auth':{authenticateMobile:async()=>({id:'session',utilisateur:user}),digest:s=>require('node:crypto').createHash('sha256').update(s).digest('hex'),publicUser:u=>u},
   '@/lib/mobile/validation':validation,'@/lib/session':{requireUser:async()=>user},
@@ -104,7 +104,7 @@ test('sync transmits the whole sellable catalogue with safe, stable pricing revi
  assert.deepEqual(where.id.not,{startsWith:'ex-v1-'});
  return [product];
  }}};
- const deps={'@/lib/prisma':{prisma:db},'@/utils/stampDuty':load('src/utils/stampDuty.ts'),
+ const deps={'@/lib/prisma':{prisma:db},'@/lib/stampDutyConfig':{getStampDutyConfig:async()=>({threshold:5001,amount:200})},'@/utils/stampDuty':load('src/utils/stampDuty.ts'),
   '@/lib/stock-ledger':load('src/lib/stock-ledger.ts'),'./auth':{digest},'./validation':validation};
  const sync=load('src/lib/mobile/sync.ts',k=>deps[k]||require(k));
  const snapshot=await sync.snapshot();
@@ -211,4 +211,24 @@ test('Android active le tiers payant pour un compteur AUTRE1 sans CREDIT',async(
   assert.equal(quote.tiers,true);
   assert.equal(quote.part,8000);
   assert.equal(quote.paymentCode,'AUTRE1');
+});
+
+test('cas 1, 3 et 26 en HT et TTC, seuil sur TTC net et montant configurable',async()=>{
+ for(const mode of ['HT','TTC']){
+  const products=[{id:'a',prix:800,groupeTaxation:'A'},{id:'b',prix:1190,groupeTaxation:'B'}];
+  const base=mode==="HT"?2216:1990;
+  const stamp={threshold:6000,amount:200};
+  let total;
+  const r=router({vente:{findUnique:async()=>null,findFirst:async()=>({id:'v',statut:'en_cours'})},medicament:{findMany:async()=>products}},{
+   '@/lib/mobile/sync':{pricing:async()=>({mode,rates:{a:0,b:19},stamp})},
+   '@/lib/business/sales':{createSale:async req=>{total=(await req.json()).total;return Response.json({id:'v'})}}
+  });
+  for(const [a,b,threshold,amount,expected] of [[1,0,5001,200,800],[3,2,6000,200,mode==="HT"?5232:4780],[1,1,base,200,base+200],[1,1,base+1,200,base],[1,1,base,150,base+150],[1,1,base,0,base]]){
+   Object.assign(stamp,{threshold,amount});
+   const items=[{medicamentId:'a',quantite:a},{medicamentId:'b',quantite:b}].filter(i=>i.quantite);
+   const timbre=amount && threshold<=base?{code:'TIMBRE',taxGroup:'L',quantity:1,price:amount}:undefined;
+   assert.equal((await request(r,'ventes','POST',{...fixture,items,timbre})).status,202);
+   assert.equal(total,expected);
+  }
+ }
 });

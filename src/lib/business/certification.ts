@@ -312,14 +312,17 @@ export async function certifyVente(
     ? priced.flatMap((item,index)=>splitDiscountedLine(item,normalizedItems[index].finalLineAmount))
     : priced;
   // Calculer et ajouter le timbre si applicable
-  const baseTotal = normalizedItems.reduce(
-    (sum, item) => sum + item.finalLineAmount,
-    0
-  );
+  const groupAmounts: Record<string, number> = {};
+  for (const item of items) groupAmounts[item.taxGroup] = (groupAmounts[item.taxGroup] || 0) + item.price * item.quantity;
+  const baseTotal = Object.entries(groupAmounts).reduce((sum, [group, amount]) => {
+    const rate = Number(taxRates[group.toLowerCase()]);
+    if (!Number.isFinite(rate)) throw new Error(`Groupe fiscal ${group} non synchronisé.`);
+    return sum + Math.round(amount * (config.modePrix === 'HT' ? 1 + rate / 100 : 1));
+  }, 0);
   if (creditOrigin) items.forEach((item, index) => { const original = creditOrigin.lines[index].item; item.code = original.code; if (original.originalPrice !== undefined) item.originalPrice = original.originalPrice; if (original.priceModification) item.priceModification = original.priceModification; });
 
   const chargeable = !isPrestation && !isFactureAvoir;
-  const mobileLine = mobile && chargeable ? mobileStampItem(baseTotal) : null;
+  const mobileLine = mobile && chargeable ? mobileStampItem(baseTotal,await getStampDutyConfig()) : null;
   let timbreAmount = mobileLine?.price ?? 0;
   if (!mobile && chargeable) {
     const {threshold,amount}=await getStampDutyConfig();
@@ -341,13 +344,7 @@ export async function certifyVente(
 
   // Préparer le paiement
   // Pour FA/EA : le montant reste POSITIF, le type 'FA' gère la logique d'avoir
-  const groupAmounts: Record<string, number> = {};
-  for (const item of items) groupAmounts[item.taxGroup] = (groupAmounts[item.taxGroup] || 0) + item.price * item.quantity;
-  const normalizedTotal = Object.entries(groupAmounts).reduce((sum, [group, amount]) => {
-    const rate = Number(taxRates[group.toLowerCase()]);
-    if (!Number.isFinite(rate)) throw new Error(`Groupe fiscal ${group} non synchronisé.`);
-    return sum + Math.round(amount * (config.modePrix === 'HT' ? 1 + rate / 100 : 1));
-  }, 0);
+  const normalizedTotal = baseTotal + timbreAmount;
   // Les totaux calculés par e‑MCF sont ensuite comparés au paiement attendu.
   const isbRate = isb ? taxRates[`isb${isb}`] : 0;
   if (!Number.isFinite(isbRate) || isbRate < 0) return { success: false, message: 'Taux ISB non synchronisé.' };

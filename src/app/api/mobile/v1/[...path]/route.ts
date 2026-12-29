@@ -1,3 +1,4 @@
+import {mobileShares} from '@/lib/discount';
 import { operationalId } from '@/lib/operational-data';
 import {mobileStampItem} from '@/utils/stampDuty';
 import { NextRequest, NextResponse } from 'next/server';
@@ -131,6 +132,7 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         if (q.length > 100) fail(400,'VALIDATION_ERROR','Recherche limitée à 100 caractères.');
         const where: Prisma.MedicamentWhereInput = q ? {OR:[{nom:{contains:q,mode:'insensitive'}},{codeBarres:{equals:q}},{conditionnements:{some:{codeBarres:q,actif:true}}}]} : {};
         where.id = operationalId;
+        where.groupeTaxation = {in:['A','B']};
         const result = await prisma.$transaction(async tx => {
           const total = await tx.medicament.count({where});
           const products = await tx.medicament.findMany({where,skip,take:limit,orderBy:[{nom:'asc'},{id:'asc'}],select:{id:true,nom:true,prix:true,codeBarres:true,dosage:true,forme:true,prescription:true,groupeTaxation:true,seuilAlerte:true,conditionnements:{where:{actif:true}},lots:{select:{quantite:true,quantiteReservee:true,statut:true,dateExpiration:true}}}});
@@ -176,9 +178,9 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         const old=await prisma.vente.findUnique({where:{cle:user.id+':mobile:'+b.requestKey},include:saleInclude});
         if(old){if(old.empreinte!==fingerprint)fail(409,'IDEMPOTENCY_CONFLICT','Cette clé a déjà été utilisée avec un autre contenu.');return json({vente:saleDto(old),replayed:true});}
         const products=await prisma.medicament.findMany({where:{id:{...operationalId,in:b.items.map(i=>i.medicamentId)}},include:{conditionnements:true}});
+        const {pricing,version}=await import('@/lib/mobile/sync');
+        const fiscal=await pricing();
         if(b.fiscalRevision) {
-          const {pricing,version}=await import('@/lib/mobile/sync');
-          const fiscal=await pricing();
           if(!fiscal.ready || fiscal.revision!==b.fiscalRevision || b.items.some(i=>{
             const p=products.find(p=>p.id===i.medicamentId);
             return !p || version(p)!==i.revision;
@@ -193,10 +195,15 @@ async function dispatch(request: NextRequest, context: {params:Promise<{path:str
         if(!Number.isSafeInteger(sousTotal)||sousTotal<0||sousTotal>1e9)fail(400,'VALIDATION_ERROR','Montant de vente invalide.');
         const discount=b.remiseMontant??0;
         if(discount && discount>=sousTotal) fail(400,'VALIDATION_ERROR','La remise doit être inférieure au sous-total.');
-        const stamp=mobileStampItem(sousTotal-discount);
-        if(b.timbre && b.timbre.price!==stamp?.price)
+        const lines=items.map(i=>({taxGroup:products.find(p=>p.id===i.medicamentId)!.groupeTaxation,lineSubtotal:i.quantite*i.prixUnitaire}));
+        const shares=discount ? mobileShares(lines,discount) : [];
+        const groups:Record<string,number>={};
+        lines.forEach((line,i)=>{const g=line.taxGroup;groups[g]=(groups[g]||0)+line.lineSubtotal-(shares[i]||0)});
+        const ttc=Object.entries(groups).reduce((sum,[g,net])=>sum+Math.round(net*(fiscal.mode==='HT'?1+fiscal.rates[g.toLowerCase()]/100:1)),0);
+        const stamp=mobileStampItem(ttc,fiscal.stamp);
+        if((b.fiscalRevision || b.timbre) && b.timbre?.price!==stamp?.price)
           fail(409,'CATALOG_CHANGED','Timbre différent du calcul serveur. Vérifiez le panier.');
-        const response=await createSale(forward(request,{...b,requestKey:'mobile:'+b.requestKey,items,sousTotal,total:sousTotal-discount+(stamp?.price??0),tva:0,remise:0,remiseType:discount?'AMOUNT':'PERCENT',typeFacture:'FV',skipCertification:false}),{requireCash:true,fingerprint,expectedCashId:b.cashId});
+        const response=await createSale(forward(request,{...b,requestKey:'mobile:'+b.requestKey,items,sousTotal,total:ttc+(stamp?.price??0),tva:ttc-sousTotal+discount,remise:0,remiseType:discount?'AMOUNT':'PERCENT',typeFacture:'FV',skipCertification:false}),{requireCash:true,fingerprint,expectedCashId:b.cashId});
         const created=await unwrap(response);
         const sale=await ownedSale(created.id,user.id);
         return json({vente:saleDto(sale),replayed:false},sale.factureESECeF?.statut==='certifiee'?201:202);

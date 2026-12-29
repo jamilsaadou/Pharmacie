@@ -33,7 +33,7 @@ export function ArticlePrice({ price, raw, group, onPrice, onGroup, error }: {
       <legend className="px-2 font-semibold text-emerald-950">Prix de vente unitaire</legend>
       <div className="grid items-end gap-4 sm:grid-cols-2">
         <Select label="Groupe de taxation" value={group} onChange={e => onGroup(e.target.value)}>
-          {['A','B','C','D'].map(g => {
+          {['A', 'B'].map(g => {
             const rate = fiscalRate(taxes, g.toLowerCase());
             return <option key={g} value={g}>Groupe {g} · {g === 'A' ? 'Exonéré' : rate === null ? 'Taux indisponible' : 'TVA ' + rate + ' %'}</option>;
           })}

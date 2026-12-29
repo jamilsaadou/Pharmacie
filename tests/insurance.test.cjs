@@ -88,6 +88,7 @@ test('contrat expiré, désactivé ou montants falsifiés', async () => {
   );
   assert.equal(insurance.validContract({ ...c, actif: false }), false);
   const db = {
+    parametres: { findMany: async () => [{cle:'facturation.timbre.montant',valeur:'200'}] },
     assure: { findFirst: async () => c },
     couvertureVente: { create: async () => {} },
   };
@@ -242,7 +243,8 @@ test('vente web et Android sans CREDIT : code conservé et ventilation de la fac
   for (const mobile of [false, true]) {
     let saved;
     const db = {
-      assure: { findFirst: async () => c },
+      parametres: { findMany: async () => [{cle:'facturation.timbre.montant',valeur:'200'}] },
+    assure: { findFirst: async () => c },
       parametres: {
         findMany: async () => [
           { cle: 'facturation.timbre.montant', valeur: '200' },

@@ -20,8 +20,9 @@ export function computeStampDuty(baseTotal: number, threshold: number, amount: n
 export const STAMP_LABEL = 'Droit de timbre fiscal';
 export const mobileStamp = { threshold: 5001, amount: 200, code:'TIMBRE', taxGroup:'L', quantity:1 } as const;
 
-export function mobileStampItem(net: number) {
-  const {threshold,amount,code,taxGroup,quantity}=mobileStamp;
+export function mobileStampItem(net: number, config: {threshold:number;amount:number}=mobileStamp) {
+  const {threshold,amount}=config;
+  const {code,taxGroup,quantity}=mobileStamp;
   const price=computeStampDuty(net,threshold,amount);
   return price ? {code,taxGroup,quantity,price,name:STAMP_LABEL} : null;
 }

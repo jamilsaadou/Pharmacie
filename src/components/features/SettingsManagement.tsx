@@ -214,7 +214,7 @@ export function SettingsManagement() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Seuil d'application du timbre (TTC)
+                  Seuil du droit de timbre (FCFA)
                 </label>
                 <input
                   type="number"
@@ -225,7 +225,7 @@ export function SettingsManagement() {
                   className="w-full max-w-xs px-4 py-2.5 rounded-xl border border-gray-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all"
                 />
                 <p className="mt-1 text-xs text-gray-500">
-                  Le timbre s&apos;applique si le total TTC atteint ce montant
+                  Sur le web et sur mobile après synchronisation, le timbre s&apos;applique dès ce montant TTC après remise. Il est exclu des avoirs.
                 </p>
               </div>
               <div>

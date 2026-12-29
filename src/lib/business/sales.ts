@@ -159,7 +159,7 @@ export async function createSale(request: NextRequest, options: { expectedCashId
           })
         : [];
       const taxGroupById = new Map(medicaments.map((med) => [med.id, med.groupeTaxation]));
-      assertSupportedInvoice(typeFacture, normalizedItems.map((i:any)=>({...i,groupeTaxation:i.medicamentId?taxGroupById.get(i.medicamentId):i.groupeTaxation})));
+      assertSupportedInvoice(typeFacture, normalizedItems.map((i:any)=>({...i,taxGroup:undefined,groupeTaxation:i.medicamentId?taxGroupById.get(i.medicamentId):i.groupeTaxation})));
 
       // Créer la vente
       const nouvelleVente = await tx.vente.create({

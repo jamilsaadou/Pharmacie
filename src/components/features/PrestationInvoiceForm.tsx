@@ -15,8 +15,8 @@ import { usePharmacieData } from '@/hooks/usePharmacieData';
 import type { Client } from '@/types';
 import type { ISBGroup } from '@/types/esecef';
 
-type TaxGroup = 'A' | 'B' | 'C' | 'D';
-const groups = ['A', 'B', 'C', 'D'] as const;
+type TaxGroup = 'A' | 'B';
+const groups = ['A', 'B'] as const;
 const card = 'rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm';
 const heading = 'flex items-center gap-2 text-lg font-semibold tracking-tight text-slate-900';
 
@@ -324,7 +324,7 @@ export function PrestationInvoiceForm({onProcessing}: {onProcessing: (state: boo
           </label>
           {isbEnabled ? <div className="mt-4">
             <Select label="Groupe ISB" value={isbGroup} onChange={e => setIsbGroup(e.target.value as ISBGroup)}>
-              {groups.map(g => {
+              {(['A','B','C','D'] as const).map(g => {
                 const rate = fiscalRate(taxes, 'isb' + g);
                 return <option key={g} value={g} disabled={rate === null}>Groupe {g} · {rate === null ? 'Non synchronisé' : rate + ' %'}</option>;
               })}

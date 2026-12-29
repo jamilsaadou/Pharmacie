@@ -1,4 +1,4 @@
-import { computeStampDuty, mobileStampItem } from '../utils/stampDuty';
+import { computeStampDuty } from '../utils/stampDuty';
 import type {
   Prisma,
   Assurance,
@@ -67,7 +67,7 @@ export function estimate(
       !Number.isSafeInteger(l.quantite) ||
       l.quantite <= 0 ||
       !Number.isFinite(net) ||
-      !['A', 'B', 'C', 'D'].includes(g)
+      !['A', 'B'].includes(g)
     )
       throw Error('Article non pris en charge.');
     const rate = ht ? Number(fiscal.taxes[g.toLowerCase()]) : 0;
@@ -266,10 +266,8 @@ export async function reserveCoverage(
   const paymentCode = tiers ? insurancePayment(f) : undefined;
   if (tiers && (!a.tiersPayant || !paymentCode || !q.part))
     throw Error('Tiers payant indisponible pour ce contrat ou ce compteur.');
-  const base = lines.reduce((s, l) => s + l.sousTotal, 0) - discount;
-  const params = mobile
-    ? []
-    : await db.parametres.findMany({
+
+  const params = await db.parametres.findMany({
         where: {
           cle: {
             in: ['facturation.timbre.seuil', 'facturation.timbre.montant'],
@@ -281,10 +279,8 @@ export async function reserveCoverage(
       params.find((p) => p.cle.endsWith(key))?.valeur?.replace(',', '.') ||
         fallback,
     );
-  const timbre = mobile
-    ? mobileStampItem(base)?.price || 0
-    : Math.round(
-        computeStampDuty(base, setting('seuil', 5000), setting('montant', 0)),
+  const timbre = Math.round(
+        computeStampDuty(q.ttc, setting('seuil', 5000), setting('montant', 0)),
       );
   if (
     input.part !== (tiers ? q.part : 0) ||
